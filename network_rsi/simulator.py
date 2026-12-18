@@ -1,0 +1,40 @@
+"""Run the same C++ ns-3 scenario on Linux, WSL, Windows, or a local Linux VM."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+LOCAL = ROOT / ".local"
+VM = LOCAL / "guest"
+PARAMETERS = ("cap_a", "cap_b", "delay_a", "delay_b", "bg_a", "bg_b",
+              "offered", "flows", "queue")
+
+
+def engine():
+    if os.environ.get("NS3_BINARY"):
+        return Path(os.environ["NS3_BINARY"]).resolve()
+    if sys.platform == "win32" and (VM / "kernel").exists():
+        return VM
+    return LOCAL / ("network-rsi.exe" if os.name == "nt" else "network-rsi")
+
+
+def simulate_batch(jobs):
+    binary = engine()
+    if not binary.exists():
+        raise FileNotFoundError("Build the ns-3 scenario first or set NS3_BINARY")
+    args = [[str(c[k]) for k in PARAMETERS] + [str(seed), str(w)] for c,seed,w in jobs]
+    if binary == VM:
+        from network_rsi.guest import run_guest
+        return run_guest(args)
+    env = {k:v for k,v in os.environ.items() if k.upper() in
+           {"SYSTEMROOT","PATH","TEMP","TMP","LD_LIBRARY_PATH","WINDIR"}}
+    out = []
+    for a in args:
+        result = subprocess.run([str(binary), *a], env=env, cwd=binary.parent,
+                                capture_output=True, text=True, timeout=12)
+        if result.returncode:
+            raise RuntimeError(f"Simulator exit {result.returncode}: {result.stderr[-500:]}")
+        out.append(json.loads(result.stdout))
+    return out

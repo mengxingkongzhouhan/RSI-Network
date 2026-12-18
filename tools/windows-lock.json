@@ -1,0 +1,66 @@
+{
+  "busybox-static.deb": {
+    "url": "https://deb.debian.org/debian/pool/main/b/busybox/busybox-static_1.35.0-4+deb12u1+b1_amd64.deb",
+    "sha256": "3d3fdbe91d4660c873e14b092c213fe81c1da6362daa236eb25d0171eb108744"
+  },
+  "libgcc-12-dev.deb": {
+    "url": "https://deb.debian.org/debian/pool/main/g/gcc-12/libgcc-12-dev_12.2.0-14+deb12u1_amd64.deb",
+    "sha256": "d720259380a84f2ffc6fe516eff5cbe9c8a005138e8d6a5748747ba4b3404a82"
+  },
+  "libgcc-s1.deb": {
+    "url": "https://deb.debian.org/debian/pool/main/g/gcc-12/libgcc-s1_12.2.0-14+deb12u1_amd64.deb",
+    "sha256": "3016e62cb4b7cd8038822870601f5ed131befe942774d0f745622cc77d8a88f7"
+  },
+  "libstdc++-12-dev.deb": {
+    "url": "https://deb.debian.org/debian/pool/main/g/gcc-12/libstdc++-12-dev_12.2.0-14+deb12u1_amd64.deb",
+    "sha256": "d28def6c23630432b57cb38a4c2fd67a79d4e0484027386ca6e8d6005c3d7a73"
+  },
+  "libstdc++6.deb": {
+    "url": "https://deb.debian.org/debian/pool/main/g/gcc-12/libstdc++6_12.2.0-14+deb12u1_amd64.deb",
+    "sha256": "5cd3171216d4ab0fc911cfe9c35509bf2dd8f47761c43b7f6a4296701551a24d"
+  },
+  "libc6.deb": {
+    "url": "https://deb.debian.org/debian/pool/main/g/glibc/libc6_2.36-9+deb12u14_amd64.deb",
+    "sha256": "ba4f88f73dbc3ae9055f3c20f4523bfdbaf1ad13ff95e258924f77d20b4fbedf"
+  },
+  "libc6-dev.deb": {
+    "url": "https://deb.debian.org/debian/pool/main/g/glibc/libc6-dev_2.36-9+deb12u14_amd64.deb",
+    "sha256": "0218fc2befcd784c1b0c6292c0a137ce89fad054efaa579ad083bee0f2c01aae"
+  },
+  "libgsl27.deb": {
+    "url": "https://deb.debian.org/debian/pool/main/g/gsl/libgsl27_2.7.1+dfsg-5+deb12u1_amd64.deb",
+    "sha256": "7a2ac4431a1bfa2e1776961d4f3d82d6b660fc3fa62e7bfbc4a14aaf013fa422"
+  },
+  "libgslcblas0.deb": {
+    "url": "https://deb.debian.org/debian/pool/main/g/gsl/libgslcblas0_2.7.1+dfsg-5+deb12u1_amd64.deb",
+    "sha256": "46bd7671bbf548b0d13be8523a8ac7e453009fd2e7a480d07458aad99828f393"
+  },
+  "linux-libc-dev.deb": {
+    "url": "https://deb.debian.org/debian/pool/main/l/linux/linux-libc-dev_6.1.176-1_amd64.deb",
+    "sha256": "8bb258735b9dffbb111da778ebdd024750878e435ffd9dfcadcb6762ede6b4cf"
+  },
+  "libns3-dev.deb": {
+    "url": "https://deb.debian.org/debian/pool/main/n/ns3/libns3-dev_3.37-2_amd64.deb",
+    "sha256": "1f2f59c59ee8645b06e2970dc67d88591d71ce60453e39e48307fdc7fc6f7c55"
+  },
+  "libns3.37.deb": {
+    "url": "https://deb.debian.org/debian/pool/main/n/ns3/libns3.37_3.37-2_amd64.deb",
+    "sha256": "f6e0cc403a9c7763507d026f0b7ad9a568df23ef02575b1ae6ec5d4bb440dd38"
+  },
+  "libsqlite3-0.deb": {
+    "url": "https://deb.debian.org/debian/pool/main/s/sqlite3/libsqlite3-0_3.40.1-2+deb12u2_amd64.deb",
+    "sha256": "a8d78b40e9b4e422224aeebfe0e4dfc243f6acf3532490b0c05480d4283d41e2"
+  },
+  "virt": {
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/x86_64/netboot/vmlinuz-virt",
+    "sha256": "65d640f2b04cfe36a714240a966071596b19fa60a0a9652ec76ab3a67993a823"
+  },
+  "qemu.full": {
+    "url": "https://qemu.weilnetz.de/w64/2025/qemu-w64-setup-20251224.exe",
+    "sha256": "1285e85026910c7350fdf49c92323bb813f9feb0889f7aa7f2c6e3409c901ed5"
+  },
+  "zig.whl": {
+    "url": "https://files.pythonhosted.org/packages/e0/0c/66f4710aedf5544e15779ff9c6e770322986e15daf9299b1a4df0be19e09/ziglang-0.13.0-py3-none-win_amd64.whl",
+    "sha256": "b64b2aa936ebbfeecfbb2611df331a5474edebe1246b98c2f56d6ae4d58b71fc"
+  }
+}

@@ -1,0 +1,44 @@
+max_iterations: 3
+checkpoint_interval: 1
+log_level: INFO
+language: python
+diff_based_evolution: false
+random_seed: 42
+max_code_length: 4096
+llm:
+  models:
+    - name: deepseek-flash
+      weight: 1.0
+  api_base: https://api.deepseek.com
+  timeout: 120
+  retries: 0
+  max_tokens: 900
+prompt:
+  system_message: |
+    Optimize two-path per-flow load balancing in ns-3. Return only one short Python
+    function in a python code block with the exact signature:
+    def weight_a(cap_a, cap_b, bg_a, bg_b, delay_a, delay_b, offered):
+    Inputs are path capacities (Mbps), background loads (Mbps), propagation delays
+    (microseconds) and total foreground demand (Mbps). Output is the probability
+    of assigning each foreground flow to A, between 0 and 1. B gets the rest.
+    Use simple local numeric assignments followed by one return. Allowed: finite
+    constants, + - * / min max abs and parentheses. No imports, docstrings, ifs,
+    loops, powers, annotations, input reassignment, attributes or other calls.
+    At most 150 AST nodes. Protect division and clamp the result.
+    Maximize combined_score across different capacities and loads. Favor high
+    delivery, low P99 delay and loss, fair flow service and small background loss.
+    Consider the available headroom of both paths. Vary the strategy in each trial.
+  num_top_programs: 2
+  num_diverse_programs: 1
+  use_template_stochasticity: false
+database:
+  population_size: 50
+  archive_size: 20
+  num_islands: 1
+  log_prompts: false
+evaluator:
+  timeout: 180
+  parallel_evaluations: 1
+  max_retries: 0
+  cascade_evaluation: false
+  use_llm_feedback: false

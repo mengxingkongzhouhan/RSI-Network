@@ -1,0 +1,18 @@
+{
+  "development": {
+    "seeds": [17, 43, 97],
+    "cases": [
+      {"name":"busy-A","cap_a":100,"cap_b":100,"bg_a":70,"bg_b":20,"delay_a":100,"delay_b":200,"offered":95,"flows":48,"queue":48},
+      {"name":"busy-B","cap_a":100,"cap_b":100,"bg_a":15,"bg_b":65,"delay_a":200,"delay_b":100,"offered":105,"flows":48,"queue":48},
+      {"name":"asymmetric","cap_a":60,"cap_b":140,"bg_a":20,"bg_b":35,"delay_a":100,"delay_b":300,"offered":125,"flows":48,"queue":40}
+    ]
+  },
+  "validation": {
+    "seeds": [107, 251, 439],
+    "cases": [
+      {"name":"balanced","cap_a":100,"cap_b":100,"bg_a":25,"bg_b":25,"delay_a":80,"delay_b":120,"offered":135,"flows":64,"queue":32},
+      {"name":"reverse","cap_a":150,"cap_b":80,"bg_a":20,"bg_b":40,"delay_a":260,"delay_b":80,"offered":150,"flows":64,"queue":64},
+      {"name":"overload","cap_a":80,"cap_b":120,"bg_a":45,"bg_b":30,"delay_a":120,"delay_b":160,"offered":140,"flows":64,"queue":32}
+    ]
+  }
+}
