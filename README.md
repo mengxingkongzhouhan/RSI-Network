@@ -1,8 +1,44 @@
 # RSI-Network　ADRS + ns-3 内层实验
 
-本项目在现有 ADRS 的 OpenEvolve 上搜索双路径按流分配策略。每个候选经过真实 ns-3 离散事件仿真，评分回传给 OpenEvolve。最后冻结开发集最优策略，再与等权基线一起跑验证集。外层 Agent、ADRS 自身优化及真实交换机配置不在本次范围。
+本项目在现有 ADRS 的 OpenEvolve 上搜索双路径按流分配策略。每个通过校验且未重复的候选经过真实 ns-3 离散事件仿真，评分回传给 OpenEvolve。最后冻结开发集最优策略，再与等权基线一起跑验证集。外层 Agent、ADRS 自身优化及真实交换机配置不在本次范围。
 
-## 本机直接运行
+## IACC 推理感知拥塞控制基线
+
+按论文 *Inference-Aware Congestion Control for Distributed MoE Inference*（arXiv:2611.32083v1）实现的独立速率控制实验。它复用本项目的双链路 ns-3 后端，固定每条流的路径，在传输过程中调整各队列对（QP）的发包速率。原来的 ADRS 搜索仍优化静态分流概率，两种实验的指标分开记录。
+
+本机已重建仿真程序。其他机器如果使用旧程序，请按下文先重建一次。
+
+```powershell
+.\run.cmd --iacc
+# 使用自己的负载或参数文件
+.\run.cmd --iacc .\network_rsi\iacc.json
+```
+
+每次在 `runs/<时间>-iacc/iacc-results.json` 保存完整配置和逐场景结果。按配置中的消费端顺序编号，从 0 开始。消费端的最后一份输入到达时刻记为 F，前序计算就绪时刻记为 R。下一阶段最早开始时刻为 max(R,F)，等待时间为 max(0,F−R)。终端打印每个场景的消费端平均等待时间和最晚开始时刻，单位均为微秒。JSON 另含各 QP 首次刷新时的目标速率、链路最低预算、遥测样本数、刷新次数和收发确认计数。
+
+| 默认场景 | 主要检查内容 |
+| --- | --- |
+| figure-1 | 参考论文图 1。两组分别发送 60 和 40 包，A 已就绪，B 在 12 ms 就绪。首次分配从 48/48 变成 72/24 Mb/s |
+| slack-donation | 有余量的组继续让出带宽，保留初始份额的下限 |
+| two-links | 同一集合通信组横跨两条链路，在同一竞争连通分量内协调优先级 |
+| skew-and-cap | 组内 QP 工作量和消费端就绪时刻不同，一个 QP 受 32 Mb/s 端点上限约束 |
+
+**算法与对照**　`ns3/iacc.h` 用设备发送速率和队列占用计算链路预算（式 6、7），按未发送及未确认的线上比特数估算排空时间，结合受阻消费端数量选择优先组，按计算余量重新分配预算（算法 1）。组内按剩余数据量和阻塞情况加权，触及端点上限的 QP 先冻结，再分配其余份额（算法 2）。`ns3/iacc-scenario.h` 在确认事件中刷新绝对速率，刷新间沿用上次结果（算法 3 的简化实现）。等分对照使用完全相同的链路预算、反馈、端点约束与负载，先在链路上等分给活跃组，再在组内等权分给 QP。
+
+**修改配置**　`network_rsi/iacc.json` 中两条有向链路按 0、1 编号。`capacity_mbps` 和 `delay_us` 为各自的容量和单程时延。每个消费端指定集合通信组 `group`、前序计算就绪时刻 `ready_us` 和必需输入 `inputs`。每份输入是一个 QP，指定链路 `link`、包数 `packets` 和可选端点上限 `limit_mbps`（默认链路容量）。每个场景支持 1 至 32 个 QP。默认参数为本项目的实验取值。
+
+| 参数 | 默认值 | 含义 |
+| --- | ---: | --- |
+| alpha | 3 | 优先组相对权重 |
+| beta | 2 | 非阻塞 QP 的权重除数 |
+| rho | 0.2 | 让出带宽后保留的初始份额比例下限 |
+| eta | 1 | 可分配的有效链路容量比例 |
+| guard_us | 20 | 计算余量的保护间隔（μs） |
+| refresh_us | 40 | 相邻两次速率刷新的最短间隔（μs） |
+
+**仿真边界**　所有 QP 在 0 时刻以端点上限启动，每包载荷 1200 字节，另计 PPP 头 2 字节。每条 QP 只经过一条链路。发送设备在开始串行发送时采样队列和累计发送量，接收端收到包后经一次反向传播时延触发模拟 ACK。观测有效期 1 ms，排空时间窗取 100 μs 与四倍基础 RTT 中较大者。队列上限 512 包，溢出即报错，避免以丢包换取更短完成时间。实验未建模真实 RDMA/INT 报文、重传、动态请求到达或 GPU 执行队列。预设就绪时刻用于模拟计算重叠，等待时间不能直接当作论文中的 TTFT、TPOT，也不能据此推断相对 HPCC 的收益。
+
+## 本机直接运行 ADRS
 
 在 PowerShell 中执行以下命令。当前机器已经构建好仿真环境。
 
@@ -16,7 +52,7 @@ cd D:\code\RSI-Network
 打开最近一次的报告：
 
 ```powershell
-$run = Get-ChildItem .\runs -Directory | Sort-Object Name -Descending | Select-Object -First 1
+$run = Get-ChildItem .\runs -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'report.html') } | Sort-Object Name -Descending | Select-Object -First 1
 Invoke-Item (Join-Path $run.FullName 'report.html')
 ```
 
@@ -46,6 +82,7 @@ network_rsi/
   policy.py                     只解释白名单内的算术表达式
   scenarios.json                开发与验证场景、随机种子
   evaluator.py                  evaluate(program_path) 返回 combined_score 等指标
+  feedback.py                   在下一次模型请求中附上拒绝原因或重复提示
   simulator.py / guest.py       调用本机 Linux 程序或一次性 Linux 虚拟机
   metrics.py                    独立检查包守恒并计算分数
   offline.py                    离线的三个测试候选
@@ -58,6 +95,16 @@ runs/                           运行记录，Git 忽略
 ```
 
 运行时，ADRS 选择父代并请求候选。评估器读取候选源码，用 AST 逐项解释表达式，不导入、不执行模型产生的 Python 文件。候选只能定义一个 weight_a 函数，保留初始函数的参数名和顺序。允许局部变量、有限数值、四则运算、min、max、abs 及单个 return。策略不允许访问文件、导入模块、循环或运行命令。输出为 [0,1] 内的 A 路径概率，B 使用剩余概率。非法候选记零分；没有有效子代时该次实验失败。
+
+### 候选校验、去重与反馈
+
+- 源码上限为 4,096 个字符，抽象语法树（AST）上限为 300 个节点。超限时记录实际数量与限制，算术错误会标明触发错误的开发场景。保留原有的运算白名单。
+- 每次实验单独去重，等权基线也参与。结构指纹忽略空白、注释、局部变量改名和等值数字写法。它不判断任意两个表达式是否数学等价。仅在有限场景上输出相同的不同公式仍可参评。
+- 重复或非法候选占用本轮，记零分并跳过 ns-3。下一次请求会附上最近的拒绝原因，重复时还会提示原策略与原分数。成功后清除上一条提示。不会为此额外发起模型请求。最后一轮的原因保存在记录中。
+- 当前使用单个评估进程和完整函数生成。ADRS 可能预排父代，因此在模型请求发出前读取本次实验的最新开发记录。独立验证和单独复评不使用去重结果。
+- 查看 `trials/` 中的 `rejection` 和 `duplicate_of`，或打开报告的“跳过仿真的候选”。`summary.json` 中 `valid_children`、`duplicate_children`、`rejected_children` 分别统计实测的新候选、重复候选与其他被拒候选。
+
+在安装了本机 ADRS 依赖的 Python 环境中同时设置 `TEST_ADRS=1` 和 `TEST_NS3=1`，再运行上面的测试命令即可覆盖请求反馈和真实仿真。测试不会调用付费 API。
 
 ## 仿真模型与评分
 

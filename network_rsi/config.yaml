@@ -24,7 +24,9 @@ prompt:
     Use simple local numeric assignments followed by one return. Allowed: finite
     constants, + - * / min max abs and parentheses. No imports, docstrings, ifs,
     loops, powers, annotations, input reassignment, attributes or other calls.
-    At most 150 AST nodes. Protect division and clamp the result.
+    At most 300 AST nodes and 4096 characters. Protect division and clamp the result.
+    A rejected or duplicate proposal gets zero without simulation. When given
+    feedback, correct the stated issue and propose a distinct formula.
     Maximize combined_score across different capacities and loads. Favor high
     delivery, low P99 delay and loss, fair flow service and small background loss.
     Consider the available headroom of both paths. Vary the strategy in each trial.

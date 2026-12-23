@@ -16,8 +16,13 @@ def save_report(folder, summary, comparison, trials):
                 '<th>有效 Mb/s ↑</th><th>丢包 ↓</th><th>P99 ms ↓</th><th>公平性 ↑</th>'
                 '<th>背景丢包 ↓</th></tr></thead><tbody>'+rows+'</tbody></table></div>')
 
-    intro = ("离线联调，使用预设候选，未调用大模型" if summary["mode"] == "offline"
-             else "候选由 DeepSeek API 提供")
+    intro = {"offline": "离线联调，使用预设候选，未调用大模型",
+             "deepseek": "候选由 DeepSeek API 提供"}.get(summary["mode"], "本地候选回放，未调用大模型")
+    skipped = "".join(
+        f'<li>记录 {i}（{"重复" if "duplicate_of" in t else "拒绝"}）　{escape(t["rejection"])}</li>'
+        for i,t in enumerate(trials) if "rejection" in t)
+    if skipped:
+        skipped = f"<section><h2>跳过仿真的候选</h2><ol>{skipped}</ol></section>"
     dev = "".join(tr(f"记录 {i}" if i else "等权基线", x["metrics"])
                   for i,x in enumerate(trials) if x["metrics"].get("valid"))
     valid = "".join(tr(tag,summary["validation"][k])
@@ -46,6 +51,6 @@ small{{color:#546677}}section{{break-inside:avoid}}</style>
 <section><h2>独立验证集对比</h2>{tbl(valid)}
 <p>OpenEvolve 只按开发集综合分选出策略。固定策略后，在其他流量场景和种子上分别复测它和等权基线。</p></section>
 <section><h2>分场景表现</h2>{tbl(detail)}</section>
-<section><h2>开发集有效记录</h2>{tbl(dev)}</section>
+<section><h2>开发集有效记录</h2>{tbl(dev)}</section>{skipped}
 <section><h2>开发集最优策略</h2><pre>{policy}</pre></section>
 <p>表中指标按场景和种子等权平均。P99 为各次仿真前景已收包时延的第 99 百分位数的均值。综合分考虑前景交付率、尾时延、公平性和背景交付率。结果适用于此双链路开环仿真。</p></html>""",encoding="utf8")

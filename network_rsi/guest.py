@@ -24,8 +24,15 @@ def cpio(entries):
 
 
 def run_guest(batch):
-    if not all(len(line)==11 and all(re.fullmatch(r"[0-9.+eE-]{1,32}", x)
-                                    for x in line) for line in batch):
+    def valid(line):
+        # Static routing jobs have 11 fields. IACC has a numeric header and
+        # six fields per QP. Keep the guest's numeric-only input boundary.
+        iacc = (18 <= len(line) <= 12 + 6*32 and line[0] == "0"
+                and (len(line)-12) % 6 == 0)
+        return (len(line) == 11 or iacc) and all(
+            re.fullmatch(r"[0-9.+eE-]{1,32}", x) for x in line)
+
+    if not all(valid(line) for line in batch):
         raise ValueError("invalid simulator arguments")
     jobs = "".join(" ".join(line)+"\n" for line in batch).encode()
     with tempfile.TemporaryDirectory(dir=VM) as td:

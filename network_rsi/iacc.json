@@ -1,0 +1,38 @@
+{
+  "parameters": {"alpha": 3, "beta": 2, "rho": 0.2, "eta": 1.0, "guard_us": 20, "refresh_us": 40},
+  "cases": [
+    {
+      "name": "figure-1",
+      "capacity_mbps": [96, 96], "delay_us": [10, 10],
+      "consumers": [
+        {"group": 0, "ready_us": 0, "inputs": [{"link": 0, "packets": 60}]},
+        {"group": 1, "ready_us": 12000, "inputs": [{"link": 0, "packets": 40}]}
+      ]
+    },
+    {
+      "name": "slack-donation",
+      "capacity_mbps": [96, 96], "delay_us": [10, 10],
+      "consumers": [
+        {"group": 0, "ready_us": 0, "inputs": [{"link": 0, "packets": 50}]},
+        {"group": 1, "ready_us": 40000, "inputs": [{"link": 0, "packets": 10}]}
+      ]
+    },
+    {
+      "name": "two-links",
+      "capacity_mbps": [96, 144], "delay_us": [10, 20],
+      "consumers": [
+        {"group": 0, "ready_us": 0, "inputs": [{"link": 0, "packets": 24}, {"link": 1, "packets": 36}]},
+        {"group": 1, "ready_us": 0, "inputs": [{"link": 0, "packets": 60}]},
+        {"group": 2, "ready_us": 0, "inputs": [{"link": 1, "packets": 60}]}
+      ]
+    },
+    {
+      "name": "skew-and-cap",
+      "capacity_mbps": [96, 96], "delay_us": [10, 10],
+      "consumers": [
+        {"group": 0, "ready_us": 0, "inputs": [{"link": 0, "packets": 40, "limit_mbps": 32}, {"link": 0, "packets": 20}]},
+        {"group": 0, "ready_us": 8000, "inputs": [{"link": 0, "packets": 20}]}
+      ]
+    }
+  ]
+}

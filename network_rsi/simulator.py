@@ -21,10 +21,14 @@ def engine():
 
 
 def simulate_batch(jobs):
+    args = [[str(c[k]) for k in PARAMETERS] + [str(seed), str(w)] for c,seed,w in jobs]
+    return run_batch(args)
+
+
+def run_batch(args):
     binary = engine()
     if not binary.exists():
         raise FileNotFoundError("Build the ns-3 scenario first or set NS3_BINARY")
-    args = [[str(c[k]) for k in PARAMETERS] + [str(seed), str(w)] for c,seed,w in jobs]
     if binary == VM:
         from network_rsi.guest import run_guest
         return run_guest(args)

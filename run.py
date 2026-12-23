@@ -16,18 +16,25 @@ ADRS = Path(os.getenv("ADRS_HOME", str(ROOT.parent / "ADRS-main"))).resolve()
 if (ADRS / "openevolve").is_dir():
     sys.path.insert(0, str(ADRS))
 from network_rsi.evaluator import HERE, experiment
+from network_rsi.feedback import install_feedback
+from network_rsi.policy import MAX_CHARS
 from network_rsi.report import save_report
 from network_rsi.offline import local_api
 from network_rsi.simulator import VM, engine
+from network_rsi import iacc
 
 
 def dump(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf8")
 
 
-def summarize(folder, best, programs, mode, rounds):
+def summarize(folder, best, mode, rounds):
     trials = [json.loads(f.read_text(encoding="utf8")) for f in sorted((folder/"trials").glob("*.json"))]
-    valid = [p for p in programs if p.parent_id and p.metrics.get("valid") == 1]
+    # The ADRS population may evict older trials. Count the run log instead.
+    valid = [t for t in trials[1:] if t["metrics"].get("valid")]
+    duplicates = sum("duplicate_of" in t for t in trials[1:])
+    rejected = sum("rejection" in t and "duplicate_of" not in t for t in trials[1:])
+    print(f"Unique valid: {len(valid)}, duplicates: {duplicates}, rejected: {rejected}", flush=True)
     if not trials or not trials[0]["metrics"].get("valid") or not valid:
         raise SystemExit(f"No valid child. See {folder} for logs and trial rejections.")
     if mode == "offline" and len(valid) != rounds:
@@ -39,6 +46,7 @@ def summarize(folder, best, programs, mode, rounds):
     dump(folder/"validation.json", comparison)
     summary = dict(mode=mode, engine="ns-3.37 Linux guest" if engine()==VM else str(engine()),
                    rounds=rounds, evaluated_children=len(trials)-1, valid_children=len(valid),
+                   duplicate_children=duplicates, rejected_children=rejected,
                    best_id=best.id, development={"baseline":trials[0]["metrics"],"winner":best.metrics},
                    validation={k:v["metrics"] for k,v in comparison.items()})
     dump(folder/"summary.json", summary)
@@ -68,7 +76,14 @@ def main():
     parser.add_argument("--live",action="store_true",help="use the official DeepSeek API (billable)")
     parser.add_argument("--iterations",type=int,default=None)
     parser.add_argument("--evaluate",type=Path,help="evaluate an arithmetic policy locally without ADRS")
+    parser.add_argument("--iacc", nargs="?", type=Path, const=iacc.DEFAULT, metavar="SPEC",
+                        help="compare IACC with equal sharing in ns-3 (optional JSON specification)")
     args = parser.parse_args()
+    if args.iacc:
+        if args.live or args.evaluate or args.iterations is not None:
+            parser.error("--iacc is a standalone local benchmark")
+        iacc.benchmark(args.iacc, ROOT / "runs" / datetime.now().strftime("%Y%m%d-%H%M%S-%f-iacc"))
+        return
     if args.evaluate:
         print(json.dumps(experiment(args.evaluate.read_text(encoding="utf8"),"development"),indent=2))
         return
@@ -93,6 +108,11 @@ def main():
     for name in ("initial_program.py","scenarios.json","config.yaml"):
         shutil.copy2(HERE/name, folder/name)
     config = load_config(str(HERE/"config.yaml"))
+    if config.evaluator.parallel_evaluations != 1:
+        raise SystemExit("Sequential feedback and deduplication require parallel_evaluations: 1")
+    if config.max_code_length != MAX_CHARS or config.diff_based_evolution:
+        raise SystemExit(f"Expected full rewrites with max_code_length: {MAX_CHARS}")
+    install_feedback()
     print(f"{mode}: {rounds} iterations, backend {engine()}",flush=True)
     with (nullcontext("https://api.deepseek.com") if args.live else local_api()) as url:
         params=config.llm
@@ -105,8 +125,11 @@ def main():
         best=asyncio.run(evolution.run(iterations=rounds))
     if not best or not best.metrics.get("valid"):
         raise SystemExit(f"Evaluation failed. See {folder}")
-    summarize(folder,best,evolution.database.programs.values(),mode,rounds)
+    summarize(folder,best,mode,rounds)
 
 
 if __name__ == "__main__":
     main()
+elif __name__ == "__mp_main__" and os.getenv("RSI_RUN"):
+    # Spawned workers import the launcher afresh on Windows.
+    install_feedback()

@@ -5,6 +5,7 @@ mkdir -p .local
 if [[ -n "${NS3_HOME:-}" ]]; then
     ns="$(cd "$NS3_HOME" && pwd)"
     cp ns3/network-rsi.cc "$ns/scratch/network-rsi.cc"
+    cp ns3/iacc.h ns3/iacc-scenario.h "$ns/scratch/"
     (cd "$ns" && ./ns3 configure --enable-modules=point-to-point,network,core --disable-examples --disable-tests && ./ns3 build network-rsi -j 4)
     exe=$(find "$ns/build/scratch" -maxdepth 1 -type f -name '*-network-rsi*' -executable -print -quit)
     test -n "$exe"
