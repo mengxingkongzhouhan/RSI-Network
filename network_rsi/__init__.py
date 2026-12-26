@@ -1,1 +1,1 @@
-"""Inner loop: load balancing policy discovery on ns-3."""
+"""Composable network algorithm experiments and optimization."""

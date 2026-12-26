@@ -55,7 +55,7 @@ def compile_scenario():
     headers = []
     for sub in ("c++/12","x86_64-linux-gnu/c++/12","x86_64-linux-gnu",""):
         headers += ["-isystem",inc+"/"+sub]
-    cc("-O2","-std=c++17","-nostdinc++",*headers,"-c","../../ns3/network-rsi.cc","-o","scenario.o")
+    cc("-O2","-DRSI_GUEST","-std=c++17","-nostdinc++",*headers,"-c","../../ns3/network-rsi.cc","-o","scenario.o")
     lib = "sys/usr/lib/x86_64-linux-gnu/"
     glib = "sys/lib/x86_64-linux-gnu/"
     cc("-nostdlib","-no-pie",lib+"crt1.o",lib+"crti.o","scenario.o",

@@ -1,0 +1,9 @@
+mode: run
+task: lb.global.v1
+algorithm:
+  initial: ../../experiments/reference/balance_full.cpp
+scenario:
+  type: moe_ep128
+  spec: ../lb-ep128/repeat.json
+executor: ns3
+evaluation: batch_latency

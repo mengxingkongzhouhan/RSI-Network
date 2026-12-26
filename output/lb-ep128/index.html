@@ -1,0 +1,905 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EP128 · MoE 负载均衡实测</title>
+<style>
+body{background:#f2f5f7;color:#152b3e;font:15px/1.7 "Microsoft YaHei",sans-serif;margin:0}main{max-width:1000px;margin:0 auto;padding:28px 4%}header{background:#102f47;border-radius:14px;color:white;padding:24px 30px}small{letter-spacing:1px;color:#8cddd1}h1{font-size:28px;margin:8px 0}p{margin:6px 0 14px}h2{font-size:19px;margin:0 0 12px}section{background:white;border:1px solid #d9e2e7;border-radius:14px;margin:16px 0;padding:22px;overflow:auto}
+button{background:#e8eff3;color:#244155;border:none;padding:9px 15px;border-radius:7px;margin:3px;cursor:pointer}button.on{background:#0c6e64;color:white}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}th,td{text-align:right;padding:8px;border-bottom:1px solid #e4e9ed}td:first-child,th:first-child{text-align:left}th{color:#506579;font-size:13px}.pos{color:#04735d}.neg{color:#ac3925}
+i{display:inline-block;height:8px;border-radius:3px;margin-right:7px}em{color:#526879;font-size:13px;font-style:normal}pre{overflow:auto;background:#f4f6f7;padding:16px}summary{cursor:pointer;font-weight:bold}a{color:#106797}.hot{background:#e1f6ee}strong{color:#87e4d0}
+</style></head><body><main>
+<header><small>RSI-NETWORK　/　NS-3.37　/　128 L0 + 8 L1　/　400 Gb/s</small>
+<h1>MoE 负载均衡实测</h1>
+<p>三个种子下，进化策略在突发 Decode 全部胜出，在轮换热点 Prefill 全部落后。验证集综合耗时比随机选路少 <strong>4.99%</strong>，比旧策略多 <strong>0.95%</strong>。</p>
+DeepSeek Flash · 单岛 ADRS · 10 轮 · 第 7 轮入选 · 固定原始 IACC</header>
+<section><h2>各场景的批次耗时</h2>
+<div id="buttons"></div><p id="stats"></p>
+<table><thead><tr><th>场景</th><th>随机路径</th><th>旧策略</th><th>进化策略</th><th>相对随机节省</th><th>相对旧策略节省</th></tr></thead><tbody id="tab"></tbody></table>
+<em>单位为 μs。各列时延为算术均值，节省比例按配对时延比取几何平均。正值代表耗时降低。原始组使用 101–104 和 201–202，新组将原种子分别增加 1000 和 2000。仅原始组前四个场景参与选优。</em></section>
+<section><h2>验证集的时间差出现在什么阶段</h2>
+<table><thead><tr><th>场景与策略</th><th>Dispatch 完成</th><th>最后一个专家计算完成</th><th>Batch 完成</th></tr></thead><tbody id="times"></tbody></table>
+<em>三个种子下，自批次释放起经过的平均微秒数。专家可以提前开始计算，三列时间不能相加。</em>
+<p>轮换热点中，进化策略在 Dispatch 全部完成时已比随机路径晚 5.68 μs。规划器只统计同一批次已预留包数，无法观察其他重叠批次积压。是否由此引起退化，需要单独对照实验。</p></section>
+<section><h2>真实 API 进化记录</h2>
+<p>10 次回复，9 个通过校验的提案。第 10 轮与第 7 轮重复，未再仿真。API 报告输入 26,294 tokens，输出 2,658 tokens。</p>
+<table><thead><tr><th>轮次</th><th>候选 ID</th><th>开发集加速比</th></tr></thead><tbody id="trial"></tbody></table>
+<details><summary>查看第 7 轮的完整选路函数</summary><pre>def weight_a(cap_a, cap_b, bg_a, bg_b, delay_a, delay_b, offered):
+    ha = max(cap_a - bg_a, 0.0) + 1e-3
+    hb = max(cap_b - bg_b, 0.0) + 1e-3
+    da = delay_a + 1.0
+    db = delay_b + 1.0
+    sa = ha / (ha + hb)
+    sb = hb / (ha + hb)
+    pa = sa * db
+    pb = sb * da
+    base = pa / (pa + pb + 1e-9)
+    load = (ha + hb) / (offered + 1e-3)
+    blend = max(0.0, min(1.0, load * 0.4))
+    sharp = base * base * base
+    sharp = sharp / (sharp + (1.0 - base) * (1.0 - base) * (1.0 - base) + 1e-9)
+    w = blend * sharp + (1.0 - blend) * 0.5
+    return max(0.0, min(1.0, w))</pre></details></section>
+<section><h2>实验边界与复现</h2>
+<p>跨组流从 8 条 L1 路径中随机抽两条，按函数输出选择。路径 A 取自原始流量文件。组内直连，Combine 沿原路径返回。负载来自批次内已规划的包数，采用 2 μs 估算窗口。仿真计时不包含预规划的 CPU 开销。原有 MoE 流量为合成数据，三组种子只支持初步判断。</p>
+<p>主实验有 3 次虚拟机段错误，三策略同场复跑另有 1 次，均使用原输入重启仿真成功，未增加模型调用。主实验通过流量哈希、收包与 ACK 数量及独立重评核对。同场复跑的 18 组观测与主实验逐项一致。</p>
+<a href="summary.json">下载逐场景数据</a>　<a href="winner.py">选路函数</a>　<a href="../../experiments/balance_moe.yaml">配置文件</a>　<a href="../../docs/architecture.zh-CN.md">设计说明</a></section></main>
+<script>const data={
+  "search": {
+    "model": "deepseek-flash",
+    "rounds": 10,
+    "responses": 10,
+    "best_round": 7,
+    "valid_children": 9,
+    "candidate": "f656f977d328",
+    "best_id": "07c04433-0ae3-43ac-afdf-2e7f1da868c6"
+  },
+  "api_tokens": {
+    "completion": 2658,
+    "prompt": 26294,
+    "total": 28952
+  },
+  "runs": [
+    "20261226-094531-343778-compare-lb.ep128.v1",
+    "20261226-094623-642523-deepseek-lb.ep128.v1",
+    "20261226-094742-732838-compare-lb.ep128.v1",
+    "20261226-095016-907285-run-lb.ep128.v1"
+  ],
+  "guest_retries": [
+    "sim\\baseline\\validation\\decode-burst\\guest_failure.txt",
+    "sim\\baseline\\validation\\prefill-rotating\\guest_failure.txt",
+    "sim\\f08a5bebe2a2\\development\\prefill-uniform\\guest_failure.txt"
+  ],
+  "order": [
+    "random",
+    "legacy",
+    "winner"
+  ],
+  "groups": {
+    "development_original": {
+      "n": 4,
+      "old": 10.686902404847531,
+      "new": 14.601325701401857,
+      "versus_old": 4.382809914731678,
+      "max_batch": 18.386733461293836,
+      "wins": 4,
+      "wins_old": 2
+    },
+    "development_more": {
+      "n": 8,
+      "old": 6.721116868399369,
+      "new": 7.74188929858256,
+      "versus_old": 1.0943231693105293,
+      "max_batch": 6.502538845615414,
+      "wins": 7,
+      "wins_old": 6
+    },
+    "development_all": {
+      "n": 12,
+      "old": 8.06223490935649,
+      "new": 10.087498455459565,
+      "versus_old": 2.2028635828881815,
+      "max_batch": 10.644738051438107,
+      "wins": 11,
+      "wins_old": 8
+    },
+    "validation_original": {
+      "n": 2,
+      "old": 4.187344134306836,
+      "new": 2.9147621107336263,
+      "versus_old": -1.3281982553088545,
+      "max_batch": 4.447370400065709,
+      "wins": 1,
+      "wins_old": 1
+    },
+    "validation_more": {
+      "n": 4,
+      "old": 6.714402719524171,
+      "new": 6.005430152105684,
+      "versus_old": -0.7600021740621798,
+      "max_batch": 4.480769892122161,
+      "wins": 2,
+      "wins_old": 2
+    },
+    "validation_all": {
+      "n": 6,
+      "old": 5.879543713379398,
+      "new": 4.986297319792121,
+      "versus_old": -0.9490459660194572,
+      "max_batch": 4.469638025467959,
+      "wins": 3,
+      "wins_old": 3
+    },
+    "prefill-uniform": {
+      "n": 3,
+      "old": 20.22987916058453,
+      "new": 19.54649320188312,
+      "versus_old": -0.856694150027848,
+      "max_batch": 21.441423484506238,
+      "wins": 3,
+      "wins_old": 2
+    },
+    "prefill-hot": {
+      "n": 3,
+      "old": 2.0047189651507757,
+      "new": 5.0069799165106454,
+      "versus_old": 3.063679107458439,
+      "max_batch": 5.916985558737076,
+      "wins": 2,
+      "wins_old": 2
+    },
+    "prefill-local": {
+      "n": 3,
+      "old": 1.8634396389652141,
+      "new": 1.9739849990589975,
+      "versus_old": 0.11264442088361193,
+      "max_batch": 1.4660642912699084,
+      "wins": 3,
+      "wins_old": 1
+    },
+    "decode-small": {
+      "n": 3,
+      "old": 6.8678724136989056,
+      "new": 12.762682837424355,
+      "versus_old": 6.3295133231687455,
+      "max_batch": 12.463360548505353,
+      "wins": 3,
+      "wins_old": 3
+    },
+    "prefill-rotating": {
+      "n": 3,
+      "old": -0.9352245329729891,
+      "new": -6.638873422879543,
+      "versus_old": -5.650801210674783,
+      "max_batch": -7.602800037492385,
+      "wins": 0,
+      "wins_old": 0,
+      "milestones_us": [
+        [
+          51.9657,
+          90.9398,
+          110.2703
+        ],
+        [
+          54.6563,
+          92.754,
+          111.2248
+        ],
+        [
+          57.643,
+          99.217,
+          117.5483
+        ]
+      ]
+    },
+    "decode-burst": {
+      "n": 3,
+      "old": 12.234204336586584,
+      "new": 15.344157273645243,
+      "versus_old": 3.5434680601375668,
+      "max_batch": 15.187615417021672,
+      "wins": 3,
+      "wins_old": 3,
+      "milestones_us": [
+        [
+          14.066,
+          31.9282,
+          37.8595
+        ],
+        [
+          12.4008,
+          28.241,
+          33.3018
+        ],
+        [
+          12.4253,
+          26.9167,
+          32.0764
+        ]
+      ]
+    }
+  },
+  "cases": [
+    {
+      "name": "prefill-uniform",
+      "seed": 101,
+      "split": "development",
+      "original": true,
+      "batches": 2,
+      "us": [
+        17.2245,
+        13.2275,
+        14.283
+      ],
+      "peak": [
+        22,
+        16,
+        18
+      ],
+      "max_us": [
+        18.156,
+        13.395,
+        14.415
+      ],
+      "rerouted": [
+        0,
+        6075,
+        6145
+      ]
+    },
+    {
+      "name": "prefill-hot",
+      "seed": 102,
+      "split": "development",
+      "original": true,
+      "batches": 2,
+      "us": [
+        125.8945,
+        111.613,
+        96.1705
+      ],
+      "peak": [
+        125,
+        112,
+        118
+      ],
+      "max_us": [
+        141.866,
+        117.386,
+        100.903
+      ],
+      "rerouted": [
+        0,
+        3998,
+        3955
+      ]
+    },
+    {
+      "name": "prefill-local",
+      "seed": 103,
+      "split": "development",
+      "original": true,
+      "batches": 2,
+      "us": [
+        9.936,
+        9.8595,
+        9.8595
+      ],
+      "peak": [
+        7,
+        7,
+        6
+      ],
+      "max_us": [
+        10.09,
+        10.054,
+        10.054
+      ],
+      "rerouted": [
+        0,
+        1590,
+        1593
+      ]
+    },
+    {
+      "name": "decode-small",
+      "seed": 104,
+      "split": "development",
+      "original": true,
+      "batches": 6,
+      "us": [
+        6.6715,
+        6.2835,
+        5.645166666666667
+      ],
+      "peak": [
+        7,
+        6,
+        5
+      ],
+      "max_us": [
+        7.828,
+        6.529,
+        6.172
+      ],
+      "rerouted": [
+        0,
+        2872,
+        2858
+      ]
+    },
+    {
+      "name": "prefill-rotating",
+      "seed": 201,
+      "split": "validation",
+      "original": true,
+      "batches": 4,
+      "us": [
+        104.3545,
+        115.656,
+        121.7615
+      ],
+      "peak": [
+        109,
+        100,
+        100
+      ],
+      "max_us": [
+        116.101,
+        125.2,
+        130.324
+      ],
+      "rerouted": [
+        0,
+        5523,
+        5496
+      ],
+      "milestones_us": [
+        [
+          50.519,
+          84.536,
+          104.3545
+        ],
+        [
+          58.10875,
+          96.53625,
+          115.656
+        ],
+        [
+          60.23375,
+          102.768,
+          121.7615
+        ]
+      ]
+    },
+    {
+      "name": "decode-burst",
+      "seed": 202,
+      "split": "validation",
+      "original": true,
+      "batches": 8,
+      "us": [
+        38.033375,
+        31.503125,
+        30.723625
+      ],
+      "peak": [
+        26,
+        15,
+        16
+      ],
+      "max_us": [
+        44.568,
+        36.736,
+        36.251
+      ],
+      "rerouted": [
+        0,
+        5100,
+        5044
+      ],
+      "milestones_us": [
+        [
+          14.19025,
+          32.21175,
+          38.033375
+        ],
+        [
+          12.310625,
+          26.345625,
+          31.503125
+        ],
+        [
+          12.13625,
+          25.574625,
+          30.723625
+        ]
+      ]
+    },
+    {
+      "name": "prefill-uniform",
+      "seed": 1101,
+      "split": "development",
+      "original": false,
+      "batches": 2,
+      "us": [
+        17.517,
+        14.3005,
+        13.8235
+      ],
+      "peak": [
+        25,
+        15,
+        15
+      ],
+      "max_us": [
+        18.831,
+        14.57,
+        13.915
+      ],
+      "rerouted": [
+        0,
+        6106,
+        6040
+      ]
+    },
+    {
+      "name": "prefill-hot",
+      "seed": 1102,
+      "split": "development",
+      "original": false,
+      "batches": 2,
+      "us": [
+        104.0865,
+        110.4105,
+        102.994
+      ],
+      "peak": [
+        110,
+        117,
+        126
+      ],
+      "max_us": [
+        106.702,
+        112.68,
+        110.52
+      ],
+      "rerouted": [
+        0,
+        3826,
+        3823
+      ]
+    },
+    {
+      "name": "prefill-local",
+      "seed": 1103,
+      "split": "development",
+      "original": false,
+      "batches": 2,
+      "us": [
+        10.3825,
+        10.0725,
+        10.0385
+      ],
+      "peak": [
+        7,
+        7,
+        6
+      ],
+      "max_us": [
+        10.798,
+        10.367,
+        10.367
+      ],
+      "rerouted": [
+        0,
+        1531,
+        1543
+      ]
+    },
+    {
+      "name": "decode-small",
+      "seed": 1104,
+      "split": "development",
+      "original": false,
+      "batches": 6,
+      "us": [
+        6.444833333333333,
+        5.843666666666667,
+        5.538
+      ],
+      "peak": [
+        7,
+        6,
+        5
+      ],
+      "max_us": [
+        6.783,
+        5.963,
+        6.201
+      ],
+      "rerouted": [
+        0,
+        2869,
+        2890
+      ]
+    },
+    {
+      "name": "prefill-uniform",
+      "seed": 2101,
+      "split": "development",
+      "original": false,
+      "batches": 2,
+      "us": [
+        16.785,
+        13.59,
+        13.3575
+      ],
+      "peak": [
+        22,
+        15,
+        14
+      ],
+      "max_us": [
+        16.979,
+        13.94,
+        14.031
+      ],
+      "rerouted": [
+        0,
+        6088,
+        6036
+      ]
+    },
+    {
+      "name": "prefill-hot",
+      "seed": 2102,
+      "split": "development",
+      "original": false,
+      "batches": 2,
+      "us": [
+        102.7685,
+        102.8375,
+        116.542
+      ],
+      "peak": [
+        122,
+        113,
+        114
+      ],
+      "max_us": [
+        107.369,
+        105.201,
+        121.372
+      ],
+      "rerouted": [
+        0,
+        3882,
+        3867
+      ]
+    },
+    {
+      "name": "prefill-local",
+      "seed": 2103,
+      "split": "development",
+      "original": false,
+      "batches": 2,
+      "us": [
+        10.9765,
+        10.7765,
+        10.7765
+      ],
+      "peak": [
+        7,
+        7,
+        6
+      ],
+      "max_us": [
+        11.065,
+        11.065,
+        11.065
+      ],
+      "rerouted": [
+        0,
+        1504,
+        1484
+      ]
+    },
+    {
+      "name": "decode-small",
+      "seed": 2104,
+      "split": "development",
+      "original": false,
+      "batches": 6,
+      "us": [
+        6.429833333333333,
+        6.082,
+        5.871
+      ],
+      "peak": [
+        6,
+        5,
+        5
+      ],
+      "max_us": [
+        6.857,
+        6.381,
+        6.381
+      ],
+      "rerouted": [
+        0,
+        2811,
+        2816
+      ]
+    },
+    {
+      "name": "prefill-rotating",
+      "seed": 1201,
+      "split": "validation",
+      "original": false,
+      "batches": 4,
+      "us": [
+        117.02075,
+        109.96425,
+        119.5705
+      ],
+      "peak": [
+        105,
+        107,
+        104
+      ],
+      "max_us": [
+        121.404,
+        120.896,
+        128.552
+      ],
+      "rerouted": [
+        0,
+        5589,
+        5599
+      ],
+      "milestones_us": [
+        [
+          56.74375,
+          99.04875,
+          117.02075
+        ],
+        [
+          54.15625,
+          91.06225,
+          109.96425
+        ],
+        [
+          59.08,
+          101.1635,
+          119.5705
+        ]
+      ]
+    },
+    {
+      "name": "decode-burst",
+      "seed": 1202,
+      "split": "validation",
+      "original": false,
+      "batches": 8,
+      "us": [
+        37.245375,
+        36.535,
+        33.9345
+      ],
+      "peak": [
+        21,
+        18,
+        18
+      ],
+      "max_us": [
+        44.791,
+        43.68,
+        40.132
+      ],
+      "rerouted": [
+        0,
+        5102,
+        5105
+      ],
+      "milestones_us": [
+        [
+          14.40075,
+          31.529125,
+          37.245375
+        ],
+        [
+          12.843375,
+          31.776,
+          36.535
+        ],
+        [
+          12.9495,
+          28.728625,
+          33.9345
+        ]
+      ]
+    },
+    {
+      "name": "prefill-rotating",
+      "seed": 2201,
+      "split": "validation",
+      "original": false,
+      "batches": 4,
+      "us": [
+        109.43575,
+        108.05425,
+        111.313
+      ],
+      "peak": [
+        118,
+        101,
+        107
+      ],
+      "max_us": [
+        113.052,
+        116.584,
+        118.499
+      ],
+      "rerouted": [
+        0,
+        5430,
+        5386
+      ],
+      "milestones_us": [
+        [
+          48.6345,
+          89.23475,
+          109.43575
+        ],
+        [
+          51.704,
+          90.6635,
+          108.05425
+        ],
+        [
+          53.61525,
+          93.7195,
+          111.313
+        ]
+      ]
+    },
+    {
+      "name": "decode-burst",
+      "seed": 2202,
+      "split": "validation",
+      "original": false,
+      "batches": 8,
+      "us": [
+        38.29975,
+        31.867375,
+        31.571125
+      ],
+      "peak": [
+        29,
+        17,
+        16
+      ],
+      "max_us": [
+        46.11,
+        38.293,
+        38.599
+      ],
+      "rerouted": [
+        0,
+        5130,
+        5153
+      ],
+      "milestones_us": [
+        [
+          13.607,
+          32.043625,
+          38.29975
+        ],
+        [
+          12.0485,
+          26.60125,
+          31.867375
+        ],
+        [
+          12.19025,
+          26.44675,
+          31.571125
+        ]
+      ]
+    }
+  ],
+  "trials": [
+    {
+      "round": 0,
+      "id": "696d41b0837f",
+      "score": 1.119656609082021,
+      "error": null
+    },
+    {
+      "round": 1,
+      "id": "519d3339a717",
+      "score": 1.137933845801201,
+      "error": null
+    },
+    {
+      "round": 2,
+      "id": "1ac88150a811",
+      "score": 1.119656609082021,
+      "error": null
+    },
+    {
+      "round": 3,
+      "id": "4b9a5479174e",
+      "score": 1.137933845801201,
+      "error": null
+    },
+    {
+      "round": 4,
+      "id": "f3cfcbc22071",
+      "score": 0.9121316591023194,
+      "error": null
+    },
+    {
+      "round": 5,
+      "id": "cff20a9f7024",
+      "score": 1.1695792625215757,
+      "error": null
+    },
+    {
+      "round": 6,
+      "id": "189145befc53",
+      "score": 1.1587308769770448,
+      "error": null
+    },
+    {
+      "round": 7,
+      "id": "f656f977d328",
+      "score": 1.1709783649608896,
+      "error": null
+    },
+    {
+      "round": 8,
+      "id": "9fb7f10ee538",
+      "score": 1.160349359268555,
+      "error": null
+    },
+    {
+      "round": 9,
+      "id": "b8e7d2a451bd",
+      "score": 1.1709783649608896,
+      "error": null
+    },
+    {
+      "round": 10,
+      "id": "f656f977d328",
+      "score": 0.0,
+      "error": "Duplicate of f656f977d328 (score 1.17098). Change the formula, not just names or formatting."
+    }
+  ],
+  "confirmation": {
+    "run": "20261226-095104-716221-compare-lb.ep128.v1",
+    "matched_observations": 18,
+    "guest_retries": [
+      "sim\\baseline\\development\\prefill-uniform\\guest_failure.txt"
+    ]
+  }
+}
+, el=id=>document.getElementById(id)
+const names=['均匀 Prefill','热点 Prefill','本地 Prefill','小批量 Decode','轮换热点 Prefill','突发 Decode']
+const policies=['随机','旧策略','进化策略']
+const pct=x=>'<span class="'+(x>=0?'pos':'neg')+'">'+(x>0?'+':'')+x.toFixed(2)+'%</span>'
+const avg=a=>a.reduce((x,y)=>x+y,0)/a.length
+const line=a=>'<tr>'+a.map(x=>'<td>'+x+'</td>').join('')+'</tr>'
+const groups=[...new Set(data.cases.map(x=>x.name))]
+function render(i){
+document.querySelectorAll('button').forEach((b,j)=>b.className=i===j?'on':'')
+const rows=data.cases.filter(x=>!i||Math.floor(x.seed/1000)==i-1)
+const saving=(a,k)=>100*(1-Math.exp(avg(a.map(x=>Math.log(x.us[2]/x.us[k])))))
+const v=rows.filter(x=>x.split==='validation')
+el('stats').innerHTML='验证集综合耗时节省　对随机路径 '+pct(saving(v,0))+'　对旧策略 '+pct(saving(v,1))
+el('tab').innerHTML=groups.map((g,j)=>{const a=rows.filter(x=>x.name===g);return line([names[j]+(j>=4?' · 验证':''),...[0,1,2].map(k=>avg(a.map(x=>x.us[k])).toFixed(3)),pct(saving(a,0)),pct(saving(a,1))])}).join('')}
+;['三个种子合计','原始组','新增组一','新增组二'].forEach((t,i)=>{let b=document.createElement('button');b.textContent=t;b.onclick=()=>render(i);el('buttons').append(b)})
+render(0)
+groups.slice(4).forEach((g,k)=>data.groups[g].milestones_us.forEach((a,j)=>el('times').innerHTML+=line([names[4+k]+' · '+policies[j],...a.map(x=>x.toFixed(3))])))
+data.trials.forEach(t=>el('trial').innerHTML+=line([t.round===0?'旧策略':t.round+(t.round===7?' · 入选':''),t.id,t.error?'重复':'<i style="width:'+80*t.score+'px;background:'+(t.round===7?'#078775':'#90aaba')+'"></i>'+t.score.toFixed(6)+'×']))
+el('trial').rows[7].className='hot'
+</script></body></html>

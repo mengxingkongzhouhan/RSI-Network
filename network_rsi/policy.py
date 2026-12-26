@@ -59,6 +59,9 @@ def fingerprint(f):
 
     body = []
     for stmt in f.body[:-1]:
+        if not (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1
+                and isinstance(stmt.targets[0], ast.Name)):
+            raise ValueError("only simple local assignments are allowed before return")
         body.append(key(stmt.value))
         names[stmt.targets[0].id] = ("local", len(body))
     body.append(key(f.body[-1].value))

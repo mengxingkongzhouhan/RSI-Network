@@ -1,0 +1,9 @@
+{
+  "cases": [
+    {"name":"incast96","split":"development","seed":301,"senders":96,"activations":64,"via":0},
+    {"name":"incast64","split":"development","seed":302,"senders":64,"activations":24,"via":3},
+    {"name":"incast80","split":"validation","seed":401,"senders":80,"activations":40,"via":5},
+    {"name":"incast112","split":"validation","seed":402,"senders":112,"activations":48,"via":7},
+    {"name":"incast32","split":"validation","seed":403,"senders":32,"activations":32,"via":1}
+  ]
+}

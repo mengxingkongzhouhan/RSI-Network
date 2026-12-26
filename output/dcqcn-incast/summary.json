@@ -1,0 +1,307 @@
+{
+  "run": "20261226-153053-440751-deepseek-cc.rdma.policy.v1",
+  "search": {
+    "model": "deepseek-flash",
+    "rounds": 3,
+    "planned_rounds": 10,
+    "stop_reason": "user requested three rounds",
+    "responses": 3,
+    "best_round": 0,
+    "best_child_round": 2,
+    "valid_children": 3,
+    "candidate": "63f2e32b3464",
+    "diff_based_evolution": false,
+    "selection": "development combined_score, including seed",
+    "completed_locally_from_saved_response": [
+      3
+    ]
+  },
+  "migrations": [],
+  "rounds": [
+    {
+      "iteration": 0,
+      "candidate": "63f2e32b3464",
+      "valid": true,
+      "score": 1.0,
+      "latency_speedup": 1.0,
+      "queue_ratio": 1.0,
+      "rejection": null,
+      "results": [
+        {
+          "case": "incast96",
+          "time_ns": 4803162.0,
+          "queue": 4389000
+        },
+        {
+          "case": "incast64",
+          "time_ns": 1945621.0,
+          "queue": 2910600
+        }
+      ]
+    },
+    {
+      "iteration": 1,
+      "candidate": "8bc22bdd015f",
+      "valid": true,
+      "score": 0.31139234058099674,
+      "latency_speedup": 0.23261349541086285,
+      "queue_ratio": 1.0,
+      "rejection": null,
+      "results": [
+        {
+          "case": "incast96",
+          "time_ns": 28331960.0,
+          "queue": 4389000
+        },
+        {
+          "case": "incast64",
+          "time_ns": 6095917.0,
+          "queue": 2910600
+        }
+      ]
+    },
+    {
+      "iteration": 2,
+      "candidate": "a2436d713cf5",
+      "valid": true,
+      "score": 0.9533897788889395,
+      "latency_speedup": 0.9420807170327166,
+      "queue_ratio": 1.0,
+      "rejection": null,
+      "results": [
+        {
+          "case": "incast96",
+          "time_ns": 20326741.0,
+          "queue": 4389000
+        },
+        {
+          "case": "incast64",
+          "time_ns": 518014.0,
+          "queue": 2910600
+        }
+      ]
+    },
+    {
+      "iteration": 3,
+      "candidate": "b506e7633af5",
+      "valid": true,
+      "score": 0.281107026096531,
+      "latency_speedup": 0.20468670073455011,
+      "queue_ratio": 1.0,
+      "rejection": null,
+      "results": [
+        {
+          "case": "incast96",
+          "time_ns": 31567225.0,
+          "queue": 4389000
+        },
+        {
+          "case": "incast64",
+          "time_ns": 7065938.0,
+          "queue": 2910600
+        }
+      ]
+    }
+  ],
+  "comparison": [
+    {
+      "split": "development",
+      "name": "incast96",
+      "seed": 301,
+      "payload_bytes": 100663296,
+      "baseline_dispatch_ns": 3769528,
+      "baseline_combine_ns": 1032634,
+      "baseline_mean_ns": 4803162.0,
+      "baseline_qps": 192,
+      "baseline_data_packets": 49152,
+      "baseline_acks": 49152,
+      "baseline_peak_queue_bytes": 4389000,
+      "baseline_ecn": 10367,
+      "baseline_rate_decreases": 3712,
+      "baseline_packets_below_line_rate": 22351,
+      "winner_dispatch_ns": 19293073,
+      "winner_combine_ns": 1032668,
+      "winner_mean_ns": 20326741.0,
+      "winner_qps": 192,
+      "winner_data_packets": 49152,
+      "winner_acks": 49152,
+      "winner_peak_queue_bytes": 4389000,
+      "winner_ecn": 2621,
+      "winner_rate_decreases": 2391,
+      "winner_packets_below_line_rate": 49152,
+      "speedup": 0.23629769277819795,
+      "latency_reduction_pct": -323.19499113292454
+    },
+    {
+      "split": "development",
+      "name": "incast64",
+      "seed": 302,
+      "payload_bytes": 25165824,
+      "baseline_dispatch_ns": 1686131,
+      "baseline_combine_ns": 258490,
+      "baseline_mean_ns": 1945621.0,
+      "baseline_qps": 128,
+      "baseline_data_packets": 12288,
+      "baseline_acks": 12288,
+      "baseline_peak_queue_bytes": 2910600,
+      "baseline_ecn": 610,
+      "baseline_rate_decreases": 566,
+      "baseline_packets_below_line_rate": 4296,
+      "winner_dispatch_ns": 258490,
+      "winner_combine_ns": 258524,
+      "winner_mean_ns": 518014.0,
+      "winner_qps": 128,
+      "winner_data_packets": 12288,
+      "winner_acks": 12288,
+      "winner_peak_queue_bytes": 2910600,
+      "winner_ecn": 916,
+      "winner_rate_decreases": 718,
+      "winner_packets_below_line_rate": 12288,
+      "speedup": 3.755923585076851,
+      "latency_reduction_pct": 73.37539017105593
+    },
+    {
+      "split": "validation",
+      "name": "incast80",
+      "seed": 401,
+      "payload_bytes": 52428800,
+      "baseline_dispatch_ns": 3251768,
+      "baseline_combine_ns": 538042,
+      "baseline_mean_ns": 3790810,
+      "baseline_qps": 160,
+      "baseline_data_packets": 25600,
+      "baseline_acks": 25600,
+      "baseline_peak_queue_bytes": 3649800,
+      "baseline_ecn": 6832,
+      "baseline_rate_decreases": 2381,
+      "baseline_packets_below_line_rate": 10861,
+      "winner_dispatch_ns": 538042,
+      "winner_combine_ns": 538076,
+      "winner_mean_ns": 1077118,
+      "winner_qps": 160,
+      "winner_data_packets": 25600,
+      "winner_acks": 25600,
+      "winner_peak_queue_bytes": 3649800,
+      "winner_ecn": 11346,
+      "winner_rate_decreases": 164,
+      "winner_packets_below_line_rate": 25600,
+      "speedup": 3.5194008455898054,
+      "latency_reduction_pct": 71.58607263355326
+    },
+    {
+      "split": "validation",
+      "name": "incast112",
+      "seed": 402,
+      "payload_bytes": 88080384,
+      "baseline_dispatch_ns": 3631954,
+      "baseline_combine_ns": 903610,
+      "baseline_mean_ns": 4536564,
+      "baseline_qps": 224,
+      "baseline_data_packets": 43008,
+      "baseline_acks": 43008,
+      "baseline_peak_queue_bytes": 5128200,
+      "baseline_ecn": 14206,
+      "baseline_rate_decreases": 4247,
+      "baseline_packets_below_line_rate": 18915,
+      "winner_dispatch_ns": 15877158,
+      "winner_combine_ns": 903644,
+      "winner_mean_ns": 16781802,
+      "winner_qps": 224,
+      "winner_data_packets": 43008,
+      "winner_acks": 43008,
+      "winner_peak_queue_bytes": 5128200,
+      "winner_ecn": 3296,
+      "winner_rate_decreases": 2868,
+      "winner_packets_below_line_rate": 43008,
+      "speedup": 0.27032639283910037,
+      "latency_reduction_pct": -269.92318415435113
+    },
+    {
+      "split": "validation",
+      "name": "incast32",
+      "seed": 403,
+      "payload_bytes": 16777216,
+      "baseline_dispatch_ns": 1124494,
+      "baseline_combine_ns": 172474,
+      "baseline_mean_ns": 1297968,
+      "baseline_qps": 64,
+      "baseline_data_packets": 8192,
+      "baseline_acks": 8192,
+      "baseline_peak_queue_bytes": 1432200,
+      "baseline_ecn": 156,
+      "baseline_rate_decreases": 146,
+      "baseline_packets_below_line_rate": 2640,
+      "winner_dispatch_ns": 172474,
+      "winner_combine_ns": 172508,
+      "winner_mean_ns": 345982,
+      "winner_qps": 64,
+      "winner_data_packets": 8192,
+      "winner_acks": 8192,
+      "winner_peak_queue_bytes": 1432200,
+      "winner_ecn": 187,
+      "winner_rate_decreases": 150,
+      "winner_packets_below_line_rate": 8192,
+      "speedup": 3.751547768381014,
+      "latency_reduction_pct": 73.34433514539649
+    }
+  ],
+  "scores": {
+    "objective": "incast_latency",
+    "development": {
+      "baseline": {
+        "combined_score": 1.0,
+        "valid": 1.0,
+        "incast96": 1.0,
+        "incast64": 1.0,
+        "latency_speedup": 1.0,
+        "queue_ratio": 1.0
+      },
+      "best_child": {
+        "combined_score": 0.9533897788889395,
+        "valid": 1.0,
+        "incast96": 0.23629769277819795,
+        "incast64": 3.755923585076851,
+        "latency_speedup": 0.9420807170327166,
+        "queue_ratio": 1.0
+      },
+      "winner": {
+        "combined_score": 1.0,
+        "valid": 1.0,
+        "incast96": 1.0,
+        "incast64": 1.0,
+        "latency_speedup": 1.0,
+        "queue_ratio": 1.0
+      }
+    },
+    "validation": {
+      "baseline": {
+        "combined_score": 1.0,
+        "valid": 1.0,
+        "incast80": 1.0,
+        "incast112": 1.0,
+        "incast32": 1.0,
+        "latency_speedup": 1.0,
+        "queue_ratio": 1.0
+      },
+      "best_child": {
+        "combined_score": 1.4039491462247866,
+        "valid": 1.0,
+        "incast80": 3.5194008455898054,
+        "incast112": 0.27032639283910037,
+        "incast32": 3.751547768381014,
+        "latency_speedup": 1.5282317611493454,
+        "queue_ratio": 1.0
+      },
+      "winner": {
+        "combined_score": 1.0,
+        "valid": 1.0,
+        "incast80": 1.0,
+        "incast112": 1.0,
+        "incast32": 1.0,
+        "latency_speedup": 1.0,
+        "queue_ratio": 1.0
+      }
+    }
+  },
+  "winner_sha256": "63f2e32b3464fe2acc812acc417d18619b043ad22c97238133dd43b7db2fddac"
+}

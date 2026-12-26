@@ -1,0 +1,13 @@
+{
+  "propagation_ns": 200,
+  "expert_base_ns": 800,
+  "expert_per_assignment_ns": 45,
+  "cases": [
+    {"name":"prefill-uniform", "split":"development", "seed":101, "tokens_per_rank":32, "releases_ns":[0,20000], "routing":"uniform", "bias":0},
+    {"name":"prefill-hot", "split":"development", "seed":102, "tokens_per_rank":32, "releases_ns":[0,20000], "routing":"hot", "bias":0.55},
+    {"name":"prefill-local", "split":"development", "seed":103, "tokens_per_rank":32, "releases_ns":[0,20000], "routing":"local", "bias":0.8},
+    {"name":"decode-small", "split":"development", "seed":104, "tokens_per_rank":4, "releases_ns":[0,6000,12000,18000,24000,30000], "routing":"uniform", "bias":0},
+    {"name":"prefill-rotating", "split":"validation", "seed":201, "tokens_per_rank":24, "releases_ns":[0,1500,3000,4500], "routing":"rotating", "bias":0.65},
+    {"name":"decode-burst", "split":"validation", "seed":202, "tokens_per_rank":6, "releases_ns":[0,250,500,750,12000,12250,12500,12750], "routing":"hot", "bias":0.4}
+  ]
+}

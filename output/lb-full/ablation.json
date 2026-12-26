@@ -1,0 +1,340 @@
+{
+  "metrics": {
+    "combined_score": 1.199124490584592,
+    "valid": 1.0,
+    "prefill-rotating": 1.0828385021466465,
+    "decode-burst": 1.2655486371936129,
+    "prefill-rotating-1201": 1.220510854884046,
+    "decode-burst-1202": 1.1425093080058437,
+    "prefill-rotating-2201": 1.263801714929122,
+    "decode-burst-2202": 1.231013382938461
+  },
+  "observations": [
+    {
+      "name": "prefill-rotating",
+      "split": "validation",
+      "batches": 4,
+      "tokens": 12288,
+      "local_assignments": 182,
+      "direct_assignments": 1379,
+      "cross_assignments": 23015,
+      "flows": 23284,
+      "payload_bytes": 399671296,
+      "peak_expert_assignments": 554,
+      "routing": {
+        "calls": 516,
+        "pairs": 10982,
+        "asymmetric": 517,
+        "dispatch_packets": [
+          2980,
+          2866,
+          2822,
+          2852,
+          2851,
+          2818,
+          2888,
+          2938
+        ],
+        "combine_packets": [
+          2982,
+          2919,
+          2865,
+          2875,
+          2855,
+          2826,
+          2838,
+          2855
+        ]
+      },
+      "packets": 48788,
+      "max_batch_ns": 106591,
+      "acks": 48788,
+      "refreshes": 42,
+      "samples": 90502,
+      "two_hop_qps": 21964,
+      "qps": 23284,
+      "seed": 201,
+      "mean_ns": 96371.25,
+      "elapsed_ns": [
+        84859,
+        87797,
+        106238,
+        106591
+      ]
+    },
+    {
+      "name": "decode-burst",
+      "split": "validation",
+      "batches": 8,
+      "tokens": 6144,
+      "local_assignments": 88,
+      "direct_assignments": 660,
+      "cross_assignments": 11540,
+      "flows": 21546,
+      "payload_bytes": 199884800,
+      "peak_expert_assignments": 104,
+      "routing": {
+        "calls": 1032,
+        "pairs": 10185,
+        "asymmetric": 169,
+        "dispatch_packets": [
+          1800,
+          1666,
+          1549,
+          1460,
+          1376,
+          1285,
+          1227,
+          1177
+        ],
+        "combine_packets": [
+          1747,
+          1627,
+          1528,
+          1462,
+          1399,
+          1310,
+          1257,
+          1210
+        ]
+      },
+      "packets": 24400,
+      "max_batch_ns": 37224,
+      "acks": 24400,
+      "refreshes": 58,
+      "samples": 43378,
+      "two_hop_qps": 20370,
+      "qps": 21546,
+      "seed": 202,
+      "mean_ns": 30052.875,
+      "elapsed_ns": [
+        18835,
+        32144,
+        27041,
+        28974,
+        35842,
+        26136,
+        34227,
+        37224
+      ]
+    },
+    {
+      "name": "prefill-rotating-1201",
+      "split": "validation",
+      "batches": 4,
+      "tokens": 12288,
+      "local_assignments": 196,
+      "direct_assignments": 1285,
+      "cross_assignments": 23095,
+      "flows": 23446,
+      "payload_bytes": 399441920,
+      "peak_expert_assignments": 566,
+      "routing": {
+        "calls": 516,
+        "pairs": 11118,
+        "asymmetric": 491,
+        "dispatch_packets": [
+          2976,
+          2918,
+          2887,
+          2862,
+          2818,
+          2837,
+          2842,
+          2955
+        ],
+        "combine_packets": [
+          2966,
+          2943,
+          2904,
+          2885,
+          2856,
+          2834,
+          2837,
+          2870
+        ]
+      },
+      "packets": 48760,
+      "max_batch_ns": 106596,
+      "acks": 48760,
+      "refreshes": 43,
+      "samples": 90621,
+      "two_hop_qps": 22236,
+      "qps": 23446,
+      "seed": 1201,
+      "mean_ns": 95878.5,
+      "elapsed_ns": [
+        86869,
+        85205,
+        106596,
+        104844
+      ]
+    },
+    {
+      "name": "decode-burst-1202",
+      "split": "validation",
+      "batches": 8,
+      "tokens": 6144,
+      "local_assignments": 94,
+      "direct_assignments": 629,
+      "cross_assignments": 11565,
+      "flows": 21510,
+      "payload_bytes": 199786496,
+      "peak_expert_assignments": 104,
+      "routing": {
+        "calls": 1032,
+        "pairs": 10199,
+        "asymmetric": 159,
+        "dispatch_packets": [
+          1819,
+          1675,
+          1559,
+          1463,
+          1375,
+          1296,
+          1222,
+          1156
+        ],
+        "combine_packets": [
+          1763,
+          1634,
+          1550,
+          1470,
+          1387,
+          1317,
+          1246,
+          1198
+        ]
+      },
+      "packets": 24388,
+      "max_batch_ns": 38956,
+      "acks": 24388,
+      "refreshes": 60,
+      "samples": 43341,
+      "two_hop_qps": 20398,
+      "qps": 21510,
+      "seed": 1202,
+      "mean_ns": 32599.625,
+      "elapsed_ns": [
+        27781,
+        21125,
+        30632,
+        32068,
+        36680,
+        36758,
+        36797,
+        38956
+      ]
+    },
+    {
+      "name": "prefill-rotating-2201",
+      "split": "validation",
+      "batches": 4,
+      "tokens": 12288,
+      "local_assignments": 193,
+      "direct_assignments": 1355,
+      "cross_assignments": 23028,
+      "flows": 23322,
+      "payload_bytes": 399491072,
+      "peak_expert_assignments": 551,
+      "routing": {
+        "calls": 516,
+        "pairs": 11019,
+        "asymmetric": 515,
+        "dispatch_packets": [
+          2957,
+          2867,
+          2886,
+          2828,
+          2796,
+          2830,
+          2885,
+          2979
+        ],
+        "combine_packets": [
+          2965,
+          2915,
+          2886,
+          2853,
+          2833,
+          2829,
+          2857,
+          2890
+        ]
+      },
+      "packets": 48766,
+      "max_batch_ns": 97536,
+      "acks": 48766,
+      "refreshes": 38,
+      "samples": 90137,
+      "two_hop_qps": 22038,
+      "qps": 23322,
+      "seed": 2201,
+      "mean_ns": 86592.5,
+      "elapsed_ns": [
+        73873,
+        78033,
+        96928,
+        97536
+      ]
+    },
+    {
+      "name": "decode-burst-2202",
+      "split": "validation",
+      "batches": 8,
+      "tokens": 6144,
+      "local_assignments": 96,
+      "direct_assignments": 694,
+      "cross_assignments": 11498,
+      "flows": 21496,
+      "payload_bytes": 199753728,
+      "peak_expert_assignments": 109,
+      "routing": {
+        "calls": 1032,
+        "pairs": 10136,
+        "asymmetric": 144,
+        "dispatch_packets": [
+          1819,
+          1671,
+          1563,
+          1448,
+          1364,
+          1270,
+          1200,
+          1163
+        ],
+        "combine_packets": [
+          1776,
+          1634,
+          1542,
+          1446,
+          1381,
+          1292,
+          1235,
+          1192
+        ]
+      },
+      "packets": 24384,
+      "max_batch_ns": 37966,
+      "acks": 24384,
+      "refreshes": 58,
+      "samples": 43333,
+      "two_hop_qps": 20272,
+      "qps": 21496,
+      "seed": 2202,
+      "mean_ns": 31112.375,
+      "elapsed_ns": [
+        26254,
+        33423,
+        23306,
+        30306,
+        23475,
+        37827,
+        36342,
+        37966
+      ]
+    }
+  ],
+  "build_seconds": 0.10899999993853271,
+  "simulation_seconds": 19.04700000002049
+}

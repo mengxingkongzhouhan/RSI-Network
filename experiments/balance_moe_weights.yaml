@@ -1,0 +1,17 @@
+mode: compare
+task: lb.ep128.v1
+algorithm:
+  baseline: trace_random
+  initial: reference/balance.py
+  candidates:
+    evolved: reference/balance_ep128.py
+scenario:
+  type: moe_ep128
+  spec: ../network_rsi/moe.json
+executor: ns3
+evaluation: batch_latency
+evolution:
+  engine: adrs
+  iterations: 10
+  islands: 1
+  migration_interval: 5

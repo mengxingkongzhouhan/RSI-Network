@@ -1,0 +1,14 @@
+mode: run
+task: lb.ep128.v1
+algorithm:
+  initial: winner.py
+scenario:
+  type: moe_ep128
+  spec: repeat.json
+executor: ns3
+evaluation: batch_latency
+evolution:
+  engine: adrs
+  iterations: 10
+  islands: 1
+  migration_interval: 5

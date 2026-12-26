@@ -1,0 +1,1257 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EP128 · 完整选路策略与权重函数对比</title>
+<style>
+body{margin:0;background:#f2f5f7;color:#172e42;font:15px/1.7 "Microsoft YaHei",sans-serif}main{max-width:1040px;padding:30px 4%;margin:auto}
+header,section{background:white;padding:24px 28px;margin-bottom:18px;border-radius:14px;border:1px solid #dbe3e9;overflow:auto}
+header{background:#122e46;color:white}small{color:#98dccc;letter-spacing:1px}h1,h2,p{margin:4px 0 10px}h1{font-size:27px}h2{font-size:19px}header b{color:#7ff8cd}
+table{border-collapse:collapse;white-space:nowrap;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:8px;border-bottom:1px solid #e2eaef}th:first-child,td:first-child{text-align:left}th,em{font-size:13px;font-style:normal;color:#577082}
+button{border:none;border-radius:8px;background:#e7edf2;color:#22405c;padding:10px 15px;margin:2px;cursor:pointer}button.active{background:#057363;color:white}
+.bar{display:inline-block;height:9px;border-radius:3px;background:#98adc3;margin-right:9px}.good{color:#007663}.bad{color:#b64223}tr.best{background:#e5f7f0}
+pre{overflow:auto;background:#f1f6f8;padding:20px;font-size:13px}summary{cursor:pointer;font-weight:bold;padding:16px 0}a{color:#0a648c}
+</style></head><body><main>
+<header><small>RSI-NETWORK　/　EP128　/　NS-3.37　/　400 Gb/s</small>
+<h1>完整选路策略在六个验证样本中都快于上次的权重策略</h1>
+<p>三个种子组汇总，平均批次耗时相对随机选路降低 <b>17.52%</b>，相对旧二选一策略降低 <b>12.37%</b>，相对上次只进化权重的入选策略降低 <b>13.19%</b>。</p>
+单岛 ADRS · DeepSeek Flash · 10 次真实回复 · 第 10 轮入选 · 固定原始 IACC
+</header>
+<section><h2>每个场景的批次平均耗时（μs）</h2>
+<div id="controls"></div><p id="result"></p>
+<table><thead><tr><th>场景</th><th>随机</th><th>旧二选一</th><th>进化权重</th><th>完整策略</th><th>较随机节省</th><th>较进化权重节省</th></tr></thead><tbody id="cases"></tbody></table>
+<em>每个场景先对批次取算术平均，表中时延按种子等权平均。节省比例为 1 减去配对耗时比的几何平均，正值表示耗时减少。前四项仅原始组参与进化。追加组将原始种子分别增加 1000 和 2000，未重新选优。</em></section>
+<section><h2>第 10 轮做了哪些决策</h2>
+<p>Dispatch 先为包数多的流分配路径。每条流检查 8 个 L1，比较源上联与目的下联中的较重负载，并额外惩罚两条链路的负载总和。每次选择都会更新当前事件的预留量。</p>
+<p>Combine 先按原路预留，随后最多扫描三遍，逐流尝试其余路径，估计代价降低时才改道。每条流一经发送便固定路径。全局状态按此前已分配且未送达的包计数，包含未发送的包。</p>
+<details><summary>查看真实入选的 C++ 源码</summary><pre>// Structural rewrite: dispatch uses an online water-filling / min-max-makespan assignment that estimates each path&#x27;s completion time as max(up-stream drain, down-stream drain) plus a per-path phase-aware congestion surcharge, schedules large flows first, and reserves capacity to keep all 8 paths balanced; combine uses a matching-preserving forward assignment followed by an augmenting reassignment pass that swaps flows between paths whenever the bottleneck pair improves.
+struct Policy {
+    static constexpr int N = 128;
+    static constexpr int L = 8;
+    static constexpr double FRAME = 8194.0;
+
+    // Estimated drain time (normalized) on one directed link with `cur` packets
+    // already queued plus `add` new packets, using a saturating convex curve
+    // that penalizes pushing a link past its fair share.
+    static double drain(int cur, int add) {
+        double x = (double)(cur + add) * FRAME;
+        double t = x * 1e-9;
+        return t + 0.35 * t * t;
+    }
+
+    // Bottleneck cost for placing `add` packets on path l between src and dst.
+    static double pathCost(const int up[N][L], const int down[N][L],
+                           int src, int dst, int l, int add) {
+        double u = drain(up[src][l], add);
+        double d = drain(down[dst][l], add);
+        double b = u &gt; d ? u : d;
+        // Secondary term: total bidirectional load, to break ties toward
+        // paths that are lighter in aggregate.
+        return b + 0.15 * (u + d);
+    }
+
+    void route(const State&amp; s, const std::vector&lt;Demand&gt;&amp; flows, std::vector&lt;int&gt;&amp; out) {
+        int up[N][L], down[N][L];
+        for (int i = 0; i &lt; N; ++i)
+            for (int k = 0; k &lt; L; ++k) {
+                up[i][k] = s.up[i][k];
+                down[i][k] = s.down[i][k];
+            }
+
+        if (s.phase == 1) {
+            // Combine: preserve forward path first, then run a bounded
+            // augmenting reassignment pass that moves flows whose current
+            // path is strictly worse than an alternative.
+            for (size_t i = 0; i &lt; flows.size(); ++i) {
+                const auto&amp; f = flows[i];
+                int fwd = f.forward;
+                if (fwd &lt; 0 || fwd &gt;= L) fwd = (f.trace + f.offset) &amp; 7;
+                out[i] = fwd;
+                up[f.src][fwd] += f.packets;
+                down[f.dst][fwd] += f.packets;
+            }
+            for (int pass = 0; pass &lt; 3; ++pass) {
+                bool changed = false;
+                for (size_t i = 0; i &lt; flows.size(); ++i) {
+                    const auto&amp; f = flows[i];
+                    int cur = out[i];
+                    int p = f.packets;
+                    up[f.src][cur] -= p;
+                    down[f.dst][cur] -= p;
+                    int best = cur;
+                    double bestCost = pathCost(up, down, f.src, f.dst, cur, p);
+                    for (int k = 0; k &lt; L; ++k) {
+                        if (k == cur) continue;
+                        double c = pathCost(up, down, f.src, f.dst, k, p);
+                        if (c + 1e-12 &lt; bestCost) {
+                            bestCost = c;
+                            best = k;
+                        }
+                    }
+                    if (best != cur) changed = true;
+                    out[i] = best;
+                    up[f.src][best] += p;
+                    down[f.dst][best] += p;
+                }
+                if (!changed) break;
+            }
+            return;
+        }
+
+        // Dispatch: largest-first greedy over all 8 paths under the
+        // bottleneck-plus-aggregate cost. This is effectively a greedy
+        // online water-filling schedule that minimizes the maximum path
+        // completion time across the batch.
+        std::vector&lt;int&gt; order(flows.size());
+        for (size_t i = 0; i &lt; flows.size(); ++i) order[i] = (int)i;
+        std::sort(order.begin(), order.end(), [&amp;](int a, int b) {
+            if (flows[a].packets != flows[b].packets)
+                return flows[a].packets &gt; flows[b].packets;
+            return a &lt; b;
+        });
+
+        for (int oi : order) {
+            const auto&amp; f = flows[oi];
+            int best = 0;
+            double bestCost = std::numeric_limits&lt;double&gt;::infinity();
+            for (int k = 0; k &lt; L; ++k) {
+                double c = pathCost(up, down, f.src, f.dst, k, f.packets);
+                if (c &lt; bestCost - 1e-12) {
+                    bestCost = c;
+                    best = k;
+                }
+            }
+            out[oi] = best;
+            up[f.src][best] += f.packets;
+            down[f.dst][best] += f.packets;
+        }
+    }
+};</pre></details>
+</section>
+<section><h2>保留或移除跨事件负载信息</h2>
+<p>将每个路由事件开始时的两组计数清零，其余逻辑保持一致。去掉此信息仍比随机选路节省 16.61%，完整策略比清零版本再节省 1.10%。额外状态对两类流量影响不同。</p>
+<table><thead><tr><th>验证场景</th><th>种子</th><th>清零（μs）</th><th>完整（μs）</th><th>完整较清零节省</th><th>改道流对 / 总流对</th></tr></thead><tbody id="ab"></tbody></table>
+<em>改道指同一对跨组流的 Dispatch 与 Combine 使用不同的 L1。移除全局计数后仍能看到当前事件的全部流、包数和正向路径。</em></section>
+<section><h2>开发集选优记录</h2>
+<p>每轮调用一次模型。两个提案因结构重复或仅改常数被拒绝，8 个提案进入仿真。模型报告输入 56,954 tokens、输出 10,812 tokens。按开发集相对随机选路的加速比选优，冻结后才运行验证集。</p>
+<table><thead><tr><th>轮次</th><th>候选标识</th><th>开发集加速比</th></tr></thead><tbody id="rounds"></tbody></table></section>
+<section><h2>对照条件与限制</h2>
+<p>128 个 L0、8 个 L1、每口 400 Gb/s。保持 Expert 映射、流大小、计算依赖、组内直连及速率控制一致。旧二选一与上次权重冠军均移植为运行时 C++ 策略，原始组 18 份基线逐流记录与历史结果逐字节相同。追加两组使用相同输入哈希的历史对照。</p>
+<p>全局状态可即时读取，策略计算和信息采集不计入仿真时延。这里使用合成流量，不能直接估计实机收益。去状态对照首次有一个样本触发计数异常，已丢弃失败运行，重新仿真并逐流核对，异常根因未确定。</p>
+<a href="summary.json">结果数据</a>　<a href="ablation.json">去状态对照</a>　<a href="../../experiments/balance_moe.yaml">复跑配置</a>　<a href="../../experiments/reference/balance_full.cpp">入选源码</a>　<a href="../../docs/architecture.zh-CN.md">模块设计</a>
+</section></main>
+<script>
+const d={
+  "search": {
+    "model": "deepseek-flash",
+    "rounds": 10,
+    "responses": 10,
+    "best_round": 10,
+    "valid_children": 8,
+    "candidate": "fee0ee280e31",
+    "best_id": "073dc1ad-6b24-4ce7-a238-eb7949ab31cf",
+    "diff_based_evolution": false
+  },
+  "tokens": {
+    "completion": 10812,
+    "prompt": 56954,
+    "total": 67766
+  },
+  "runs": {
+    "live": "20261226-104404-257015-deepseek-lb.global.v1",
+    "repeat": "20261226-104807-137789-run-lb.global.v1",
+    "reference": "20261226-095104-716221-compare-lb.ep128.v1",
+    "baselines": "20261226-104254-200357-compare-lb.global.v1",
+    "weight": "20261226-104618-271263-run-lb.global.v1",
+    "more_base": "20261226-094742-732838-compare-lb.ep128.v1",
+    "more_weight": "20261226-095016-907285-run-lb.ep128.v1"
+  },
+  "order": [
+    "random",
+    "legacy",
+    "weight",
+    "full"
+  ],
+  "groups": {
+    "development_original": {
+      "n": 4,
+      "old_vs_random": 10.686902404847531,
+      "weight_vs_random": 14.601325701401857,
+      "full_vs_random": 24.584113190350052,
+      "full_vs_old": 15.560103903793843,
+      "full_vs_weight": 11.689628171560585,
+      "worst_vs_random": 26.26509398234328,
+      "wins_weight": 4,
+      "mean_us": [
+        39.931625,
+        35.245875,
+        31.489541666666668,
+        28.505083333333335
+      ]
+    },
+    "development_more": {
+      "n": 8,
+      "old_vs_random": 6.721116868399369,
+      "weight_vs_random": 7.74188929858256,
+      "full_vs_random": 20.443330536274395,
+      "full_vs_old": 14.7109540843401,
+      "full_vs_weight": 13.767289554409546,
+      "worst_vs_random": 20.591749091069957,
+      "wins_weight": 7,
+      "mean_us": [
+        34.423833333333334,
+        34.23914583333333,
+        34.867625000000004,
+        28.8878125
+      ]
+    },
+    "development_all": {
+      "n": 12,
+      "old_vs_random": 8.06223490935649,
+      "weight_vs_random": 10.087498455459565,
+      "full_vs_random": 21.848255543809515,
+      "full_vs_old": 14.99494861644839,
+      "full_vs_weight": 13.080224536433294,
+      "worst_vs_random": 22.529778607410123,
+      "wins_weight": 11,
+      "mean_us": [
+        36.25976388888889,
+        34.57472222222222,
+        33.741597222222225,
+        28.760236111111112
+      ]
+    },
+    "validation_original": {
+      "n": 2,
+      "old_vs_random": 4.187344134306836,
+      "weight_vs_random": 2.9147621107336263,
+      "full_vs_random": 16.003777859056576,
+      "full_vs_old": 12.332852709263808,
+      "full_vs_weight": 13.481983495010896,
+      "worst_vs_random": 14.46735016430667,
+      "wins_weight": 2,
+      "mean_us": [
+        71.1939375,
+        73.57956250000001,
+        76.24256249999999,
+        61.8183125
+      ]
+    },
+    "validation_more": {
+      "n": 4,
+      "old_vs_random": 6.714402719524171,
+      "weight_vs_random": 6.005430152105684,
+      "full_vs_random": 18.271541122269795,
+      "full_vs_old": 12.388984730405383,
+      "full_vs_weight": 13.04980807935353,
+      "worst_vs_random": 12.837396831793535,
+      "wins_weight": 4,
+      "mean_us": [
+        75.50040625,
+        71.60521875,
+        74.09728125,
+        62.541250000000005
+      ]
+    },
+    "validation_all": {
+      "n": 6,
+      "old_vs_random": 5.879543713379398,
+      "weight_vs_random": 4.986297319792121,
+      "full_vs_random": 17.52250585911196,
+      "full_vs_old": 12.370278051220652,
+      "full_vs_weight": 13.19410588756188,
+      "worst_vs_random": 13.384136945538438,
+      "wins_weight": 6,
+      "mean_us": [
+        74.06491666666666,
+        72.26333333333334,
+        74.812375,
+        62.300270833333336
+      ]
+    },
+    "prefill-uniform": {
+      "n": 3,
+      "old_vs_random": 20.22987916058453,
+      "weight_vs_random": 19.54649320188312,
+      "full_vs_random": 27.995184370695327,
+      "full_vs_old": 9.734603794499774,
+      "full_vs_weight": 10.501333633613541,
+      "worst_vs_random": 29.060102583552904,
+      "wins_weight": 3,
+      "mean_us": [
+        17.1755,
+        13.705999999999998,
+        13.821333333333333,
+        12.3705
+      ]
+    },
+    "prefill-hot": {
+      "n": 3,
+      "old_vs_random": 2.0047189651507757,
+      "weight_vs_random": 5.0069799165106454,
+      "full_vs_random": 20.138203595215497,
+      "full_vs_old": 18.504446784142658,
+      "full_vs_weight": 15.928774204047858,
+      "worst_vs_random": 21.30171872804788,
+      "wins_weight": 3,
+      "mean_us": [
+        110.9165,
+        108.28699999999999,
+        105.2355,
+        88.2045
+      ]
+    },
+    "prefill-local": {
+      "n": 3,
+      "old_vs_random": 1.8634396389652141,
+      "weight_vs_random": 1.9739849990589975,
+      "full_vs_random": 3.2313127199540492,
+      "full_vs_old": 1.3938465704896985,
+      "full_vs_weight": 1.2826469798685403,
+      "worst_vs_random": 3.39708213324611,
+      "wins_weight": 2,
+      "mean_us": [
+        10.431666666666667,
+        10.236166666666668,
+        10.224833333333335,
+        10.097666666666667
+      ]
+    },
+    "decode-small": {
+      "n": 3,
+      "old_vs_random": 6.8678724136989056,
+      "weight_vs_random": 12.762682837424355,
+      "full_vs_random": 32.96227944745242,
+      "full_vs_old": 28.01869527738757,
+      "full_vs_weight": 23.154765949970766,
+      "worst_vs_random": 33.21281480163184,
+      "wins_weight": 3,
+      "mean_us": [
+        6.5153888888888885,
+        6.0697222222222225,
+        5.684722222222223,
+        4.368277777777777
+      ]
+    },
+    "prefill-rotating": {
+      "n": 3,
+      "old_vs_random": -0.9352245329729891,
+      "weight_vs_random": -6.638873422879543,
+      "full_vs_random": 14.13106670068377,
+      "full_vs_old": 14.926693137473512,
+      "full_vs_weight": 19.47689379762998,
+      "worst_vs_random": 8.185894226509093,
+      "wins_weight": 3,
+      "mean_us": [
+        110.27033333333334,
+        111.22483333333334,
+        117.54833333333333,
+        94.60408333333334
+      ]
+    },
+    "decode-burst": {
+      "n": 3,
+      "old_vs_random": 12.234204336586584,
+      "weight_vs_random": 15.344157273645243,
+      "full_vs_random": 20.779998325489977,
+      "full_vs_old": 9.737043827047353,
+      "full_vs_weight": 6.4211055926946425,
+      "worst_vs_random": 18.28807055881223,
+      "wins_weight": 3,
+      "mean_us": [
+        37.859500000000004,
+        33.30183333333333,
+        32.07641666666667,
+        29.996458333333333
+      ]
+    }
+  },
+  "cases": [
+    {
+      "name": "prefill-uniform",
+      "seed": 101,
+      "split": "development",
+      "original": true,
+      "batches": 2,
+      "us": [
+        17.2245,
+        13.2275,
+        14.283,
+        12.17
+      ],
+      "max_us": [
+        18.156,
+        13.395,
+        14.415,
+        12.69
+      ],
+      "route": {
+        "calls": 258,
+        "pairs": 12154,
+        "asymmetric": 3498,
+        "dispatch_packets": [
+          1967,
+          1950,
+          1930,
+          1923,
+          1904,
+          1895,
+          1900,
+          1906
+        ],
+        "combine_packets": [
+          1948,
+          1947,
+          1935,
+          1913,
+          1919,
+          1906,
+          1911,
+          1896
+        ]
+      }
+    },
+    {
+      "name": "prefill-hot",
+      "seed": 102,
+      "split": "development",
+      "original": true,
+      "batches": 2,
+      "us": [
+        125.8945,
+        111.613,
+        96.1705,
+        87.6765
+      ],
+      "max_us": [
+        141.866,
+        117.386,
+        100.903,
+        92.61
+      ],
+      "route": {
+        "calls": 258,
+        "pairs": 7866,
+        "asymmetric": 3433,
+        "dispatch_packets": [
+          1943,
+          1914,
+          1933,
+          1945,
+          1875,
+          1865,
+          1911,
+          1933
+        ],
+        "combine_packets": [
+          1941,
+          1904,
+          1912,
+          1922,
+          1904,
+          1903,
+          1909,
+          1924
+        ]
+      }
+    },
+    {
+      "name": "prefill-local",
+      "seed": 103,
+      "split": "development",
+      "original": true,
+      "batches": 2,
+      "us": [
+        9.936,
+        9.8595,
+        9.8595,
+        9.665
+      ],
+      "max_us": [
+        10.09,
+        10.054,
+        10.054,
+        9.829
+      ],
+      "route": {
+        "calls": 258,
+        "pairs": 3125,
+        "asymmetric": 538,
+        "dispatch_packets": [
+          486,
+          454,
+          449,
+          427,
+          401,
+          381,
+          355,
+          331
+        ],
+        "combine_packets": [
+          469,
+          436,
+          422,
+          408,
+          389,
+          395,
+          390,
+          375
+        ]
+      }
+    },
+    {
+      "name": "decode-small",
+      "seed": 104,
+      "split": "development",
+      "original": true,
+      "batches": 6,
+      "us": [
+        6.6715,
+        6.2835,
+        5.645166666666667,
+        4.5088333333333335
+      ],
+      "max_us": [
+        7.828,
+        6.529,
+        6.172,
+        5.206
+      ],
+      "route": {
+        "calls": 774,
+        "pairs": 5647,
+        "asymmetric": 319,
+        "dispatch_packets": [
+          1002,
+          870,
+          794,
+          749,
+          694,
+          641,
+          557,
+          464
+        ],
+        "combine_packets": [
+          892,
+          812,
+          782,
+          754,
+          717,
+          678,
+          607,
+          529
+        ]
+      }
+    },
+    {
+      "name": "prefill-uniform",
+      "seed": 1101,
+      "split": "development",
+      "original": false,
+      "batches": 2,
+      "us": [
+        17.517,
+        14.3005,
+        13.8235,
+        12.878
+      ],
+      "max_us": [
+        18.831,
+        14.57,
+        13.915,
+        13.259
+      ],
+      "route": {
+        "calls": 258,
+        "pairs": 12039,
+        "asymmetric": 3480,
+        "dispatch_packets": [
+          1942,
+          1939,
+          1938,
+          1919,
+          1908,
+          1894,
+          1899,
+          1893
+        ],
+        "combine_packets": [
+          1955,
+          1936,
+          1922,
+          1931,
+          1906,
+          1904,
+          1901,
+          1877
+        ]
+      }
+    },
+    {
+      "name": "prefill-hot",
+      "seed": 1102,
+      "split": "development",
+      "original": false,
+      "batches": 2,
+      "us": [
+        104.0865,
+        110.4105,
+        102.994,
+        90.28
+      ],
+      "max_us": [
+        106.702,
+        112.68,
+        110.52,
+        93.979
+      ],
+      "route": {
+        "calls": 258,
+        "pairs": 7660,
+        "asymmetric": 3476,
+        "dispatch_packets": [
+          1995,
+          1932,
+          1920,
+          1860,
+          1931,
+          1922,
+          1897,
+          1839
+        ],
+        "combine_packets": [
+          1958,
+          1929,
+          1910,
+          1913,
+          1918,
+          1890,
+          1891,
+          1887
+        ]
+      }
+    },
+    {
+      "name": "prefill-local",
+      "seed": 1103,
+      "split": "development",
+      "original": false,
+      "batches": 2,
+      "us": [
+        10.3825,
+        10.0725,
+        10.0385,
+        9.8515
+      ],
+      "max_us": [
+        10.798,
+        10.367,
+        10.367,
+        9.993
+      ],
+      "route": {
+        "calls": 258,
+        "pairs": 3099,
+        "asymmetric": 567,
+        "dispatch_packets": [
+          496,
+          455,
+          441,
+          417,
+          399,
+          366,
+          343,
+          333
+        ],
+        "combine_packets": [
+          461,
+          434,
+          418,
+          404,
+          392,
+          394,
+          381,
+          366
+        ]
+      }
+    },
+    {
+      "name": "decode-small",
+      "seed": 1104,
+      "split": "development",
+      "original": false,
+      "batches": 6,
+      "us": [
+        6.444833333333333,
+        5.843666666666667,
+        5.538,
+        4.284333333333333
+      ],
+      "max_us": [
+        6.783,
+        5.963,
+        6.201,
+        4.55
+      ],
+      "route": {
+        "calls": 773,
+        "pairs": 5611,
+        "asymmetric": 319,
+        "dispatch_packets": [
+          1022,
+          881,
+          801,
+          745,
+          691,
+          631,
+          546,
+          442
+        ],
+        "combine_packets": [
+          918,
+          812,
+          789,
+          750,
+          715,
+          671,
+          602,
+          502
+        ]
+      }
+    },
+    {
+      "name": "prefill-uniform",
+      "seed": 2101,
+      "split": "development",
+      "original": false,
+      "batches": 2,
+      "us": [
+        16.785,
+        13.59,
+        13.3575,
+        12.0635
+      ],
+      "max_us": [
+        16.979,
+        13.94,
+        14.031,
+        12.317
+      ],
+      "route": {
+        "calls": 258,
+        "pairs": 12218,
+        "asymmetric": 3475,
+        "dispatch_packets": [
+          1968,
+          1958,
+          1947,
+          1939,
+          1906,
+          1900,
+          1905,
+          1905
+        ],
+        "combine_packets": [
+          1964,
+          1952,
+          1940,
+          1916,
+          1935,
+          1915,
+          1907,
+          1899
+        ]
+      }
+    },
+    {
+      "name": "prefill-hot",
+      "seed": 2102,
+      "split": "development",
+      "original": false,
+      "batches": 2,
+      "us": [
+        102.7685,
+        102.8375,
+        116.542,
+        86.657
+      ],
+      "max_us": [
+        107.369,
+        105.201,
+        121.372,
+        91.02
+      ],
+      "route": {
+        "calls": 258,
+        "pairs": 7879,
+        "asymmetric": 3437,
+        "dispatch_packets": [
+          2005,
+          1915,
+          1923,
+          1910,
+          1937,
+          1924,
+          1877,
+          1909
+        ],
+        "combine_packets": [
+          1951,
+          1946,
+          1924,
+          1917,
+          1909,
+          1900,
+          1916,
+          1937
+        ]
+      }
+    },
+    {
+      "name": "prefill-local",
+      "seed": 2103,
+      "split": "development",
+      "original": false,
+      "batches": 2,
+      "us": [
+        10.9765,
+        10.7765,
+        10.7765,
+        10.7765
+      ],
+      "max_us": [
+        11.065,
+        11.065,
+        11.065,
+        11.065
+      ],
+      "route": {
+        "calls": 258,
+        "pairs": 3012,
+        "asymmetric": 516,
+        "dispatch_packets": [
+          487,
+          446,
+          432,
+          406,
+          383,
+          362,
+          338,
+          314
+        ],
+        "combine_packets": [
+          468,
+          424,
+          389,
+          396,
+          382,
+          381,
+          363,
+          365
+        ]
+      }
+    },
+    {
+      "name": "decode-small",
+      "seed": 2104,
+      "split": "development",
+      "original": false,
+      "batches": 6,
+      "us": [
+        6.429833333333333,
+        6.082,
+        5.871,
+        4.3116666666666665
+      ],
+      "max_us": [
+        6.857,
+        6.381,
+        6.381,
+        4.579
+      ],
+      "route": {
+        "calls": 774,
+        "pairs": 5632,
+        "asymmetric": 312,
+        "dispatch_packets": [
+          1011,
+          879,
+          803,
+          747,
+          687,
+          628,
+          555,
+          439
+        ],
+        "combine_packets": [
+          919,
+          814,
+          769,
+          756,
+          713,
+          669,
+          609,
+          500
+        ]
+      }
+    },
+    {
+      "name": "prefill-rotating",
+      "seed": 201,
+      "split": "validation",
+      "original": true,
+      "batches": 4,
+      "us": [
+        104.3545,
+        115.656,
+        121.7615,
+        93.7755
+      ],
+      "max_us": [
+        116.101,
+        125.2,
+        130.324,
+        104.844
+      ],
+      "route": {
+        "calls": 516,
+        "pairs": 10982,
+        "asymmetric": 5004,
+        "dispatch_packets": [
+          2921,
+          2865,
+          2895,
+          2883,
+          2850,
+          2862,
+          2845,
+          2894
+        ],
+        "combine_packets": [
+          2897,
+          2881,
+          2899,
+          2836,
+          2888,
+          2839,
+          2905,
+          2870
+        ]
+      },
+      "no_history_us": 96.37125
+    },
+    {
+      "name": "decode-burst",
+      "seed": 202,
+      "split": "validation",
+      "original": true,
+      "batches": 8,
+      "us": [
+        38.033375,
+        31.503125,
+        30.723625,
+        29.861125
+      ],
+      "max_us": [
+        44.568,
+        36.736,
+        36.251,
+        36.106
+      ],
+      "route": {
+        "calls": 1032,
+        "pairs": 10185,
+        "asymmetric": 4840,
+        "dispatch_packets": [
+          1480,
+          1481,
+          1461,
+          1443,
+          1438,
+          1416,
+          1415,
+          1406
+        ],
+        "combine_packets": [
+          1453,
+          1478,
+          1472,
+          1447,
+          1436,
+          1414,
+          1434,
+          1406
+        ]
+      },
+      "no_history_us": 30.052875
+    },
+    {
+      "name": "prefill-rotating",
+      "seed": 1201,
+      "split": "validation",
+      "original": false,
+      "batches": 4,
+      "us": [
+        117.02075,
+        109.96425,
+        119.5705,
+        97.35675
+      ],
+      "max_us": [
+        121.404,
+        120.896,
+        128.552,
+        109.691
+      ],
+      "route": {
+        "calls": 516,
+        "pairs": 11118,
+        "asymmetric": 5041,
+        "dispatch_packets": [
+          2942,
+          2951,
+          2884,
+          2876,
+          2854,
+          2851,
+          2860,
+          2877
+        ],
+        "combine_packets": [
+          2887,
+          2890,
+          2889,
+          2868,
+          2922,
+          2871,
+          2875,
+          2893
+        ]
+      },
+      "no_history_us": 95.8785
+    },
+    {
+      "name": "decode-burst",
+      "seed": 1202,
+      "split": "validation",
+      "original": false,
+      "batches": 8,
+      "us": [
+        37.245375,
+        36.535,
+        33.9345,
+        30.8075
+      ],
+      "max_us": [
+        44.791,
+        43.68,
+        40.132,
+        38.587
+      ],
+      "route": {
+        "calls": 1032,
+        "pairs": 10199,
+        "asymmetric": 4994,
+        "dispatch_packets": [
+          1489,
+          1472,
+          1458,
+          1453,
+          1439,
+          1423,
+          1412,
+          1419
+        ],
+        "combine_packets": [
+          1490,
+          1471,
+          1470,
+          1424,
+          1446,
+          1401,
+          1437,
+          1426
+        ]
+      },
+      "no_history_us": 32.599625
+    },
+    {
+      "name": "prefill-rotating",
+      "seed": 2201,
+      "split": "validation",
+      "original": false,
+      "batches": 4,
+      "us": [
+        109.43575,
+        108.05425,
+        111.313,
+        92.68
+      ],
+      "max_us": [
+        113.052,
+        116.584,
+        118.499,
+        107.241
+      ],
+      "route": {
+        "calls": 516,
+        "pairs": 11019,
+        "asymmetric": 5146,
+        "dispatch_packets": [
+          2931,
+          2891,
+          2877,
+          2870,
+          2883,
+          2852,
+          2850,
+          2874
+        ],
+        "combine_packets": [
+          2884,
+          2854,
+          2875,
+          2863,
+          2872,
+          2886,
+          2896,
+          2898
+        ]
+      },
+      "no_history_us": 86.5925
+    },
+    {
+      "name": "decode-burst",
+      "seed": 2202,
+      "split": "validation",
+      "original": false,
+      "batches": 8,
+      "us": [
+        38.29975,
+        31.867375,
+        31.571125,
+        29.32075
+      ],
+      "max_us": [
+        46.11,
+        38.293,
+        38.599,
+        36.045
+      ],
+      "route": {
+        "calls": 1032,
+        "pairs": 10136,
+        "asymmetric": 4912,
+        "dispatch_packets": [
+          1479,
+          1474,
+          1465,
+          1441,
+          1428,
+          1423,
+          1402,
+          1386
+        ],
+        "combine_packets": [
+          1500,
+          1447,
+          1437,
+          1427,
+          1427,
+          1427,
+          1414,
+          1419
+        ]
+      },
+      "no_history_us": 31.112375
+    }
+  ],
+  "trials": [
+    {
+      "round": 0,
+      "id": "63735e160c77",
+      "score": 1.119656609082021,
+      "error": null
+    },
+    {
+      "round": 1,
+      "id": "9336a41db29b",
+      "score": 1.2569484844113943,
+      "error": null
+    },
+    {
+      "round": 2,
+      "id": "fd2397214030",
+      "score": 1.3078734372456196,
+      "error": null
+    },
+    {
+      "round": 3,
+      "id": "ac8d1e0deffb",
+      "score": 1.3078734372456196,
+      "error": null
+    },
+    {
+      "round": 4,
+      "id": "fd437635e674",
+      "score": 1.313315118647704,
+      "error": null
+    },
+    {
+      "round": 5,
+      "id": "8e24326d01c5",
+      "score": 1.3116006031881227,
+      "error": null
+    },
+    {
+      "round": 6,
+      "id": "f7461923a939",
+      "score": 0.0,
+      "error": "Duplicate or constants-only change. Redesign the routing algorithm."
+    },
+    {
+      "round": 7,
+      "id": "36d43c2162f7",
+      "score": 1.3195388610819763,
+      "error": null
+    },
+    {
+      "round": 8,
+      "id": "e3d84fd529e3",
+      "score": 1.307238746358003,
+      "error": null
+    },
+    {
+      "round": 9,
+      "id": "358a2cd8a913",
+      "score": 0.0,
+      "error": "Duplicate or constants-only change. Redesign the routing algorithm."
+    },
+    {
+      "round": 10,
+      "id": "fee0ee280e31",
+      "score": 1.3259805623236982,
+      "error": null
+    }
+  ],
+  "ablation": {
+    "without_state_vs_random_pct": 16.60582301071306,
+    "full_vs_without_state_pct": 1.0992168536139713
+  }
+}
+, el=id=>document.getElementById(id), names=['均匀 Prefill','热点 Prefill','本地 Prefill','小批量 Decode','轮换热点 Prefill','突发 Decode']
+const keys=Object.keys(d.groups).filter(x=>!x.includes('_'))
+const avg=a=>a.reduce((x,y)=>x+y,0)/a.length
+const pct=x=>'<span class="'+(x>=0?'good':'bad')+'">'+(x>=0?'+':'')+x.toFixed(2)+'%</span>'
+const row=(a,cl='')=>'<tr class="'+cl+'">'+a.map(t=>'<td>'+t+'</td>').join('')+'</tr>'
+const save=(a,k)=>100*(1-Math.exp(avg(a.map(x=>Math.log(x.us[3]/x.us[k])))))
+function render(i){
+document.querySelectorAll('button').forEach((b,j)=>b.className=i===j?'active':'')
+let a=d.cases.filter(x=>!i||Math.floor(x.seed/1000)===i-1)
+let val=a.filter(x=>x.split==='validation')
+el('result').innerHTML='验证集综合耗时节省　相对随机 '+pct(save(val,0))+'　相对进化权重 '+pct(save(val,2))
+el('cases').innerHTML=keys.map((name,j)=>{const rs=a.filter(x=>x.name===name)
+return row([names[j]+(j>3?' · 验证':''),...[0,1,2,3].map(k=>avg(rs.map(x=>x.us[k])).toFixed(3)),pct(save(rs,0)),pct(save(rs,2))],j>3?'best':'')}).join('')}
+;['三组合计','原始种子','新增组一','新增组二'].forEach((label,i)=>{let btn=document.createElement('button');btn.textContent=label;btn.onclick=()=>render(i);el('controls').append(btn)})
+render(0)
+el('ab').innerHTML=d.cases.filter(x=>x.split==='validation').map(x=>row([names[keys.indexOf(x.name)],x.seed,x.no_history_us.toFixed(3),x.us[3].toFixed(3),pct((1-x.us[3]/x.no_history_us)*100),x.route.asymmetric+' / '+x.route.pairs])).join('')
+el('rounds').innerHTML=d.trials.map(t=>row([t.round===0?'初代':t.round+(t.round===10?' · 入选':''),t.id,t.error?'结构重复':'<i class="bar" style="width:'+t.score*100+'px"></i>'+t.score.toFixed(6)+'×'],t.round===10?'best':'')).join('')
+</script></body></html>

@@ -1,6 +1,7 @@
 .local/
 .venv/
 runs/
+tmp/
 .env
 __pycache__/
 *.py[cod]

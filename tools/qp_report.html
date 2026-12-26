@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EP128 · RDMA 拥塞控制对比</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#152c41;background:#f3f5f7;font:15px/1.65 'Segoe UI','Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{max-width:1080px;margin:auto;padding:24px}header{background:#112f42;color:white;border-bottom:4px solid #26b69b}
+header p{margin:0 0 8px;color:#d4e5ef}small,footer{color:#54687a}header small{color:#72e0c8;letter-spacing:2px;font-weight:700}h1{margin:7px 0;font-size:clamp(23px,4vw,33px)}h2{font-size:19px;margin:0 0 6px}
+section{background:white;border:1px solid #dbe3e9;margin-bottom:18px;padding:22px;border-radius:12px;overflow:auto}
+table{width:100%;border-collapse:collapse;white-space:nowrap;margin:10px 0;font-size:14px;text-align:right}
+th,td{padding:10px 12px;border-bottom:1px solid #e5ebef}th{color:#52697b;font-size:13px;background:#f5f8fa}td:first-child,th:first-child{text-align:left}
+td.best{font-weight:700;color:#096c60;background:#edf9f5}a{color:#096c60}button,select{font:inherit;border:1px solid #b9c8d3;color:#163d58;background:white;border-radius:7px;padding:5px 11px;cursor:pointer}
+button[aria-pressed=true]{background:#164963;color:white}nav{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center}
+footer{overflow-wrap:anywhere;font-size:13px}p{margin:8px 0}i{width:10px;height:10px;display:inline-block;margin-right:7px;border-radius:3px}
+#bars{min-width:410px;margin:14px 0}.row{display:grid;grid-template-columns:85px 1fr 74px;align-items:center;gap:10px;font-size:13px}.row b{height:9px;border-radius:2px}.row span:last-child{text-align:right}
+@media(max-width:650px){main,header>div{padding:12px}section{padding:13px}th,td{padding:8px}}
+</style>
+<header><div><small>RSI-NETWORK　 /　 ns-3.36.1　 /　 dev/qp</small>
+<h1>MoE 批次完成时间与 RDMA 拥塞反馈</h1>
+<p>128 个 L0 节点 · 8 个 L1 交换机 · 400 Gbps 全双工 · 每跳传播 200 ns</p></div></header>
+<main>
+<section>
+<nav><h2>场景对比　<small>μs，越小越好</small></h2><div>
+<button id="avg" aria-pressed="true">批次均值</button> <button id="worst" aria-pressed="false">最慢批次</button></div></nav>
+<div id="overview"></div>
+<small>绿色标出每行最小值，按纳秒判定并列。每个场景只有一个随机种子。末行按批次汇总，各场景的批次数量不同。</small>
+</section>
+<section><nav><h2>逐批次查看</h2><select id="case" aria-label="选择流量场景"></select></nav>
+<div id="bars"></div>
+<details open><summary>每批最后完成计算的专家 · μs</summary>
+<div id="timeline"></div>
+<small>收齐输入、计算完成和批次结束均相对该批发布时间。等待计算是收齐输入后排队的时间。多个批次共用同一专家时，输入先到齐的批次先算。</small></details>
+<div id="feedback"></div>
+<small>每个批次从释放计时，到全部专家计算与回传完成为止。柱长按当前场景的最大值缩放。每条流新建一个 QP，最后一个 ACK 结束消息，其他 ACK 进入控制器。</small>
+</section>
+<section><h2>所有 MoE 场景的反馈</h2><div id="total"></div>
+<p id="rtt"></p>
+<small>降速次数统计控制器速率实际下调的事件。低速发包指发送时控制器目标速率低于 400 Gbps。由于短流可能已经发完，降速次数与受影响的包数不同。队列峰值是交换机发送数据包时采样的出队后积压。</small></section>
+<section id="extra"><h2>独立压力测试　<small>96 对 1 汇聚</small></h2>
+<p>96 个发送端通过同一台 L1 向 L0 的 127 号节点各发送 512 KiB，计算 1 μs 后原路回传。该测试用于核实拥塞响应，单独统计。</p>
+<div id="stress"></div></section>
+<section><h2>如何解读</h2>
+<p>组内 8 个节点全互联，跨组使用原始流量文件指定的 L1。每个 8192 字节激活拆成 4 个 2048 字节载荷。包括协议头的模拟数据包大小分别为 DCQCN 2100、HPCC 2142、TIMELY 2108 字节。</p>
+<p>使用分支自带的 MellanoxDcqcn、Hpcc、Timely。ECN 阈值为 800 和 3200 kB，最大概率 0.2，PFC 关闭。按路径带宽时延积设置固定窗口。此处对比完整协议开销，单次结果无法分离遥测头与控制策略各自的贡献。</p>
+<a href="results.csv">下载场景表格</a>　<a href="summary.json">查看统计数据</a></section>
+<footer id="run"></footer></main>
+<script>
+const data=__DATA__, get=id=>document.getElementById(id), names=['DCQCN','HPCC','TIMELY'], colors=['#176497','#07856f','#bc6329'];
+const micros=x=>(x/1000).toFixed(3), num=x=>x.toLocaleString('en-US'),label=i=>'<i style="background:'+colors[i]+'"></i>'+names[i];
+const table=(head,rows)=>'<table><thead><tr>'+head.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+function show(max){
+ get('avg').setAttribute('aria-pressed',String(!max));get('worst').setAttribute('aria-pressed',String(max));
+ let rows=[...data.cases,'全部批次'].map((c,i)=>{
+ let arr=data.rows.filter(r=>i===data.cases.length||r.case===c);
+ let vals=names.map(n=>{let v=arr.filter(r=>r.protocol===n).flatMap(r=>r.elapsed_ns);return max?Math.max(...v):v.reduce((a,b)=>a+b,0)/v.length});
+ return [c,i===data.cases.length?'合计':arr[0].split==='validation'?'验证':'开发',arr.reduce((s,r)=>s+r.batches,0)/3,...vals.map(x=>x===Math.min(...vals)?'<strong>'+micros(x)+'</strong>':micros(x))]});
+ get('overview').innerHTML=table(['场景','分组','批次',...names.map((n,i)=>label(i))],rows);
+ get('overview').querySelectorAll('strong').forEach(x=>x.parentElement.className='best');
+}
+function counters(arr){
+ return table(['协议','QP','数据包','ACK','ECN 标记','降速次数','低速发包','峰值 kB'],names.map((n,i)=>{
+ let rows=arr.filter(r=>r.protocol===n).map(r=>r.rdma||r);
+ return [label(i),...['qps','data_packets','acks','ecn','rate_decreases','packets_below_line_rate'].map(k=>num(rows.reduce((a,b)=>a+b[k],0))),(Math.max(...rows.map(r=>r.peak_queue_bytes))/1000).toFixed(1)]}));
+}
+function detail(){
+ let rows=data.rows.filter(r=>r.case===get('case').value), top=Math.max(...rows.flatMap(r=>r.elapsed_ns));
+ get('bars').innerHTML=rows[0].elapsed_ns.map((_,i)=>'<small>Batch '+i+'　·　μs</small>'+rows.map((r,j)=>'<div class="row"><span>'+r.protocol+'</span><b style="background:'+colors[j]+';width:'+r.elapsed_ns[i]*100/top+'%"></b><span>'+micros(r.elapsed_ns[i])+'</span></div>').join('')).join('');
+ get('feedback').innerHTML=counters(rows);
+ get('timeline').innerHTML=table(['批次','协议','专家','收齐输入','等待计算','计算完成','批次结束'],rows[0].elapsed_ns.flatMap((_,i)=>names.map((name,j)=>{
+  const [expert,...times]=data.timelines[get('case').value][name][i];
+  return [i,label(j),expert,...times.map(micros)];
+ })));
+}
+get('avg').onclick=()=>show(false);get('worst').onclick=()=>show(true);
+get('case').innerHTML=data.cases.map(c=>'<option>'+c+'</option>').join('');
+get('case').value=data.cases.includes('prefill-rotating')?'prefill-rotating':data.cases[0];get('case').onchange=detail;
+show(false);detail();get('total').innerHTML=counters(data.rows);
+get('rtt').textContent='TIMELY 进入控制器的最大反馈 RTT 为 '+micros(Math.max(...data.rows.map(r=>r.timely_max_feedback_rtt_ns)))+' μs，默认低阈值为 50 μs。';
+if(names.every(n=>data.stress[n]))get('stress').innerHTML=table(['协议','总耗时 ms','ECN 标记','降速次数','低速发包'],names.map((n,i)=>{let r=data.stress[n];return [label(i),(r.finish_ns/1e6).toFixed(4),num(r.ecn),num(r.rate_decreases),num(r.packets_below_line_rate)]}));
+else get('extra').hidden=true;
+get('run').textContent='运行目录　'+data.run+'　·　来宾镜像 SHA-256　'+data.guest_sha256;
+</script></html>

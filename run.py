@@ -1,131 +1,233 @@
 """ADRS + ns-3 inner loop. Default is offline; only --live enables billing."""
+
 import argparse
-import asyncio
-from contextlib import nullcontext
-import csv
 from datetime import datetime
 import getpass
 import json
 import os
 from pathlib import Path
-import shutil
 import sys
+
+from network_rsi.feedback import install_feedback
 
 ROOT = Path(__file__).resolve().parent
 ADRS = Path(os.getenv("ADRS_HOME", str(ROOT.parent / "ADRS-main"))).resolve()
 if (ADRS / "openevolve").is_dir():
     sys.path.insert(0, str(ADRS))
-from network_rsi.evaluator import HERE, experiment
-from network_rsi.feedback import install_feedback
-from network_rsi.policy import MAX_CHARS
-from network_rsi.report import save_report
-from network_rsi.offline import local_api
-from network_rsi.simulator import VM, engine
-from network_rsi import iacc
 
 
-def dump(path, data):
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf8")
+def credentials(live):
+    key = os.environ.pop("DEEPSEEK_API_KEY", "") if live else "offline"
+    if not key and (ADRS / "deepseek.yaml").is_file():
+        import yaml
 
-
-def summarize(folder, best, mode, rounds):
-    trials = [json.loads(f.read_text(encoding="utf8")) for f in sorted((folder/"trials").glob("*.json"))]
-    # The ADRS population may evict older trials. Count the run log instead.
-    valid = [t for t in trials[1:] if t["metrics"].get("valid")]
-    duplicates = sum("duplicate_of" in t for t in trials[1:])
-    rejected = sum("rejection" in t and "duplicate_of" not in t for t in trials[1:])
-    print(f"Unique valid: {len(valid)}, duplicates: {duplicates}, rejected: {rejected}", flush=True)
-    if not trials or not trials[0]["metrics"].get("valid") or not valid:
-        raise SystemExit(f"No valid child. See {folder} for logs and trial rejections.")
-    if mode == "offline" and len(valid) != rounds:
-        raise SystemExit(f"Expected {rounds} valid children, got {len(valid)}")
-    print("Checking frozen winner on validation scenarios...", flush=True)
-    comparison = {}
-    for name, code in [("baseline",trials[0]["source"]), ("winner",best.code)]:
-        comparison[name] = experiment(code, "validation")
-    dump(folder/"validation.json", comparison)
-    summary = dict(mode=mode, engine="ns-3.37 Linux guest" if engine()==VM else str(engine()),
-                   rounds=rounds, evaluated_children=len(trials)-1, valid_children=len(valid),
-                   duplicate_children=duplicates, rejected_children=rejected,
-                   best_id=best.id, development={"baseline":trials[0]["metrics"],"winner":best.metrics},
-                   validation={k:v["metrics"] for k,v in comparison.items()})
-    dump(folder/"summary.json", summary)
-    with (folder/"observations.csv").open("w", encoding="utf-8-sig", newline="") as f:
-        writer = None
-        for label, item in [(f"dev-{i}",t) for i,t in enumerate(trials)] + list(comparison.items()):
-            for row in item.get("observations",[]):
-                flat = dict(stage=label,case=row["case"],seed=row["seed"],weight_a=row["weight_a"],
-                            flows_a=row["raw"]["flows_a"],**row["metrics"])
-                if writer is None:
-                    writer = csv.DictWriter(f,fieldnames=list(flat))
-                    writer.writeheader()
-                writer.writerow(flat)
-    for split in ("development","validation"):
-        a,b = (summary[split][k] for k in ("baseline","winner"))
-        print(f"{split}: score {a['combined_score']:.4f} -> {b['combined_score']:.4f}, "
-              f"loss {a['loss']:.2%} -> {b['loss']:.2%}, "
-              f"mean P99 {a['p99_ms']:.3f} -> {b['p99_ms']:.3f} ms")
-    save_report(folder,summary,comparison,trials)
-    print(f"Results: {folder / 'report.html'}")
-    if len(valid) < rounds:
-        print(f"Warning: {len(valid)}/{rounds} iterations produced a valid child. See logs.")
+        models = yaml.safe_load((ADRS / "deepseek.yaml").read_text(encoding="utf8"))["llm"][
+            "models"
+        ]
+        key = next(
+            (
+                m["api_key"]
+                for m in models
+                if m.get("api_base", "").rstrip("/")
+                in ("https://api.deepseek.com", "https://api.deepseek.com/v1")
+                and str(m.get("api_key", "")).startswith("sk-")
+            ),
+            "",
+        )
+    if not key:
+        key = getpass.getpass("DeepSeek API key (hidden, billable): ").strip()
+    if not key:
+        raise SystemExit("Missing API key")
+    return key
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--live",action="store_true",help="use the official DeepSeek API (billable)")
-    parser.add_argument("--iterations",type=int,default=None)
-    parser.add_argument("--evaluate",type=Path,help="evaluate an arithmetic policy locally without ADRS")
-    parser.add_argument("--iacc", nargs="?", type=Path, const=iacc.DEFAULT, metavar="SPEC",
-                        help="compare IACC with equal sharing in ns-3 (optional JSON specification)")
+    parser.add_argument(
+        "--live", action="store_true", help="use the official DeepSeek API (billable)"
+    )
+    parser.add_argument("--iterations", type=int, default=None)
+    parser.add_argument(
+        "--evaluate", type=Path, help="evaluate an arithmetic policy locally without ADRS"
+    )
+    parser.add_argument(
+        "--iacc",
+        nargs="?",
+        type=Path,
+        const=ROOT / "network_rsi/iacc.json",
+        metavar="SPEC",
+        help="compare IACC with equal sharing in ns-3 (optional JSON specification)",
+    )
+    parser.add_argument(
+        "--topology",
+        action="store_true",
+        help="build, probe and export the 400 Gb/s L0/L1 fabric in ns-3",
+    )
+    workloads = parser.add_mutually_exclusive_group()
+    workloads.add_argument(
+        "--two-path", action="store_true", help="legacy two-link weight-only experiment"
+    )
+    workloads.add_argument(
+        "--moe",
+        nargs="?",
+        type=Path,
+        const=ROOT / "network_rsi/moe.json",
+        metavar="SPEC",
+        help="generate synthetic MoE traffic and replay it on the L0/L1 fabric",
+    )
+    workloads.add_argument(
+        "--moe-replay", type=Path, metavar="CASE_DIR", help="replay one existing MoE case from CSV"
+    )
+    workloads.add_argument(
+        "--moe-evolve",
+        action="store_true",
+        help="evolve a complete C++ congestion controller on EP128 traffic",
+    )
+    parser.add_argument(
+        "--params-only",
+        action="store_true",
+        help="use the legacy six-parameter IACC search with --moe-evolve",
+    )
+    parser.add_argument(
+        "--three-islands",
+        action="store_true",
+        help="use 3 ADRS islands, migrating every 5 generations (total iterations shared)",
+    )
+    workloads.add_argument(
+        "--moe-evaluate",
+        type=Path,
+        metavar="POLICY",
+        help="replay a .cpp controller or .py IACC parameter tuple on all EP128 cases",
+    )
+    parser.add_argument("--generate-only", action="store_true", help="skip ns-3 for --moe")
+    workloads.add_argument("--experiment", type=Path, help="run a modular YAML experiment")
+    workloads.add_argument(
+        "--rescore", type=Path, help="score a saved run directory without simulation"
+    )
+    parser.add_argument(
+        "--mode", choices=["run", "compare", "evolve"], help="override experiment mode"
+    )
+    parser.add_argument("--objective", help="alternative scorer for --rescore")
     args = parser.parse_args()
+    if args.mode and not args.experiment or args.objective and not args.rescore:
+        parser.error("--mode requires --experiment; --objective requires --rescore")
+    if args.experiment or args.rescore:
+        if (
+            args.topology
+            or args.iacc
+            or args.evaluate
+            or args.params_only
+            or args.three_islands
+            or args.generate_only
+            or args.rescore
+            and (args.live or args.iterations is not None)
+        ):
+            parser.error("experiment and rescore cannot be combined with legacy modes")
+        from network_rsi.core import read, save
+        from network_rsi.evaluation import rescore
+
+        if args.rescore:
+            result = rescore(read(args.rescore / "observations.json"), args.objective)
+            target = args.rescore / ("rescore-" + result["objective"] + ".json")
+            save(target, result)
+        else:
+            import yaml
+            from network_rsi.registry import launch
+
+            config = yaml.safe_load(args.experiment.read_text(encoding="utf-8-sig"))
+            if args.mode:
+                config["mode"] = args.mode
+            if args.iterations is not None:
+                config.setdefault("evolution", {})["iterations"] = args.iterations
+            if config["mode"] != "evolve" and (args.live or args.iterations is not None):
+                parser.error("--live and --iterations require evolve mode")
+            folder, result = launch(
+                ROOT,
+                config,
+                args.experiment.resolve().parent,
+                live=args.live,
+                key=credentials(args.live),
+            )
+            target = folder / "scores.json"
+        print(json.dumps(result, indent=2))
+        print(f"Results: {target}")
+        return
+    if args.three_islands and (args.two_path or args.params_only or args.moe or args.moe_replay):
+        parser.error("--three-islands requires whole-program evolution")
+    if args.moe_evolve and (args.topology or args.iacc or args.evaluate):
+        parser.error("--moe-evolve is independent of other benchmarks")
+    if args.params_only and not args.moe_evolve:
+        parser.error("--params-only requires --moe-evolve")
+    if args.generate_only and not args.moe:
+        parser.error("--generate-only requires --moe")
+    if args.moe_evaluate:
+        if args.live or args.evaluate or args.iacc or args.topology or args.iterations is not None:
+            parser.error("--moe-evaluate is an independent local replay")
+        from network_rsi.moe_search import replay_policy
+
+        replay_policy(
+            ROOT / "runs" / datetime.now().strftime("%Y%m%d-%H%M%S-%f-moe-eval"), args.moe_evaluate
+        )
+        return
+    if args.moe or args.moe_replay:
+        from network_rsi import moe
+
+        if args.live or args.evaluate or args.iacc or args.topology or args.iterations is not None:
+            parser.error("MoE traffic runs independently of the other experiments")
+        folder = ROOT / "runs" / datetime.now().strftime("%Y%m%d-%H%M%S-%f-moe")
+        if args.moe:
+            moe.run(args.moe, folder, args.generate_only)
+        else:
+            print(moe.replay(args.moe_replay, folder))
+            print(f"Results: {folder}")
+        return
+    if args.topology:
+        from network_rsi import topology
+
+        if args.live or args.evaluate or args.iacc or args.iterations is not None:
+            parser.error("--topology runs independently of policy and IACC experiments")
+        topology.export(ROOT / "runs" / datetime.now().strftime("%Y%m%d-%H%M%S-%f-topology"))
+        return
     if args.iacc:
+        from network_rsi import iacc
+
         if args.live or args.evaluate or args.iterations is not None:
             parser.error("--iacc is a standalone local benchmark")
         iacc.benchmark(args.iacc, ROOT / "runs" / datetime.now().strftime("%Y%m%d-%H%M%S-%f-iacc"))
         return
     if args.evaluate:
-        print(json.dumps(experiment(args.evaluate.read_text(encoding="utf8"),"development"),indent=2))
+        from network_rsi.evaluator import experiment
+
+        print(
+            json.dumps(
+                experiment(args.evaluate.read_text(encoding="utf8"), "development"), indent=2
+            )
+        )
         return
     rounds = args.iterations if args.iterations is not None else (1 if args.live else 3)
     if not 1 <= rounds <= (100 if args.live else 3):
         parser.error("offline: 1-3 iterations, live: 1-100")
-    if not engine().exists():
-        raise SystemExit("ns-3 not configured. See README.md")
-    from openevolve import OpenEvolve
-    from openevolve.config import LLMConfig, LLMModelConfig, load_config
+    from network_rsi.registry import HERE, defaults, launch
 
-    mode = "deepseek" if args.live else "offline"
-    key = os.environ.pop("DEEPSEEK_API_KEY","") if args.live else "offline"
-    if not key:
-        key = getpass.getpass("DeepSeek API key (hidden, billable): ").strip()
-    if not key:
-        raise SystemExit("Missing API key")
-    folder = ROOT / "runs" / (datetime.now().strftime("%Y%m%d-%H%M%S-%f")+"-"+mode)
-    folder.mkdir(parents=True)
-    os.environ["RSI_RUN"] = str(folder)
-    os.environ["PYTHONUTF8"] = "1"
-    for name in ("initial_program.py","scenarios.json","config.yaml"):
-        shutil.copy2(HERE/name, folder/name)
-    config = load_config(str(HERE/"config.yaml"))
-    if config.evaluator.parallel_evaluations != 1:
-        raise SystemExit("Sequential feedback and deduplication require parallel_evaluations: 1")
-    if config.max_code_length != MAX_CHARS or config.diff_based_evolution:
-        raise SystemExit(f"Expected full rewrites with max_code_length: {MAX_CHARS}")
-    install_feedback()
-    print(f"{mode}: {rounds} iterations, backend {engine()}",flush=True)
-    with (nullcontext("https://api.deepseek.com") if args.live else local_api()) as url:
-        params=config.llm
-        config.llm=LLMConfig(models=[LLMModelConfig(name=params.models[0].name if args.live else "offline")],
-                             api_base=url,api_key=key,retries=0,timeout=params.timeout,max_tokens=params.max_tokens)
-        if args.live:
-            config.random_seed=None
-        evolution=OpenEvolve(str(HERE/"initial_program.py"), str(HERE/"evaluator.py"),
-                             config=config,output_dir=str(folder))
-        best=asyncio.run(evolution.run(iterations=rounds))
-    if not best or not best.metrics.get("valid"):
-        raise SystemExit(f"Evaluation failed. See {folder}")
-    summarize(folder,best,mode,rounds)
+    task = (
+        "cc.iacc.params.v1"
+        if args.params_only
+        else "cc.global.v1"
+        if args.moe_evolve
+        else "lb.weight.v1"
+        if args.two_path
+        else "lb.global.v1"
+    )
+    folder, _ = launch(
+        ROOT,
+        defaults(task, rounds, args.three_islands),
+        HERE,
+        live=args.live,
+        key=credentials(args.live),
+        legacy=task != "lb.global.v1",
+    )
+    if task == "lb.global.v1":
+        print(f"Results: {folder / 'scores.json'}")
 
 
 if __name__ == "__main__":

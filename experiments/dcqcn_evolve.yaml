@@ -1,0 +1,16 @@
+mode: evolve
+task: cc.rdma.policy.v1
+algorithm:
+  initial: ../ns3/examples/dcqcn.cpp
+  baseline: ../ns3/examples/dcqcn.cpp
+scenario:
+  type: incast_ep128
+  spec: ../network_rsi/incast.json
+executor: alibaba_qp
+evaluation: incast_latency
+evolution:
+  engine: adrs
+  iterations: 3
+  islands: 3
+  migration_interval: 5
+  diff_based_evolution: false

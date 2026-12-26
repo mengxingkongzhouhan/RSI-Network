@@ -1,6 +1,5 @@
-// IACC (arXiv:2611.32083v1), specialized to RSI's two directed links.
+// IACC (arXiv:2611.32083v1), single-hop and two-hop directed paths.
 // Seconds, wire bits and bit/s. Each QP delivers one required consumer input.
-// QPs are pinned to a single link; a collective may span both links.
 #pragma once
 
 #include <algorithm>
@@ -8,6 +7,7 @@
 #include <cmath>
 #include <map>
 #include <set>
+#include <queue>
 #include <stdexcept>
 #include <vector>
 
@@ -26,6 +26,7 @@ struct Qp {
     int group, consumer, link, unsent;  // fixed-size packets
     double limit;
     int outstanding = 0;
+    int second = -1; // optional second directed link
 };
 
 struct Observation {
@@ -44,125 +45,169 @@ struct Observation {
     }
 };
 
-// Algorithm 2. With one path edge per QP, the link/group rows are disjoint.
-// Raise the normalized rate until the group budget or an endpoint cap binds.
-inline void fill(const std::vector<Qp>& qps, std::vector<int> active, double budget,
-                 const std::vector<double>& weight, std::vector<double>& rate) {
-    while (!active.empty()) {
-        double sum = 0, used = 0;
-        for (int q : active) sum += weight[q];
-        const double level = budget / sum;
-        std::vector<int> next;
-        for (int q : active) {
-            rate[q] = std::min(qps[q].limit, level * weight[q]);
-            if (rate[q] == qps[q].limit) used += rate[q];
-            else next.push_back(q);
-        }
-        if (active.size() == next.size()) break;
-        budget = std::max(0.0, budget - used);
-        active.swap(next);
+// Algorithm 2. Each link/group row has its own residual capacity. The next
+// normalized level is the minimum over rows and endpoint caps. When a flow
+// freezes, subtract its grant and weight from BOTH rows on its path.
+struct Row {
+    std::vector<int> ids;
+    double work = 0, budget = 0, slope = 0;
+    bool recipient = false;
+};
+
+inline std::vector<double> fill(const std::vector<Qp>& qps, const std::vector<double>& weights,
+                                std::vector<Row>& rows, const std::vector<std::array<int,2>>& paths) {
+    using Item = std::pair<double,int>;
+    std::priority_queue<Item,std::vector<Item>,std::greater<Item>> heap;
+    std::vector<double> rates(qps.size());
+    std::vector<bool> frozen(qps.size());
+    for (int j = 0; j < int(rows.size()); ++j) {
+        Row& row = rows[j];
+        if (row.slope > 0) heap.emplace(row.budget / row.slope, j);
     }
+    for (int i = 0; i < int(qps.size()); ++i)
+        if (qps[i].unsent) heap.emplace(qps[i].limit / weights[i], -1-i);
+    auto freeze = [&](int i, double level, int binding) {
+        if (frozen[i]) return;
+        frozen[i] = true;
+        rates[i] = std::min(qps[i].limit, level * weights[i]);
+        for (int j : paths[i]) {
+            if (j < 0 || j == binding) continue;
+            Row& row = rows[j];
+            row.budget = std::max(0., row.budget - rates[i]);
+            row.slope -= weights[i];
+            if (row.slope > 1e-9)
+                heap.emplace(row.budget / row.slope, j);
+        }
+    };
+    while (!heap.empty()) {
+        auto [level, j] = heap.top();
+        heap.pop();
+        if (j < 0) {
+            freeze(-1-j, level, -1);
+        } else {
+            Row& row = rows[j];
+            if (row.slope <= 1e-9 || level != row.budget / row.slope) continue;
+            row.slope = 0;
+            for (int i : row.ids) freeze(i, level, j);
+        }
+    }
+    return rates;
 }
 
 class Allocator {
-    // Component membership is the identity of the contention component.
     struct History { int blocked = -1, continuity = -1; };
     std::map<Groups, History> history;
 
 public:
-    std::vector<double> allocate(double now, const Config& cfg, const Links& cap,
-                                 const std::map<int, double>& ready,
-                                 const std::vector<Qp>& qps) {
-        std::array<Groups, 2> members;
-        std::array<std::map<int, std::vector<int>>, 2> rows;
-        std::array<std::map<int, double>, 2> work;
-        std::map<int, double> drain;
-        std::vector<double> weight(qps.size(), 1), rate(qps.size(), 0);
+    template<class Capacities, class Readiness>
+    std::vector<double> allocate(double now, const Config& cfg, const Capacities& cap,
+                                 const Readiness& ready, const std::vector<Qp>& qps,
+                                 int packetBits = wireBits) {
+        std::vector<std::map<int,int>> byLink(cap.size());
+        std::vector<Row> rows;
+        std::vector<std::array<int,2>> paths(qps.size(), {-1,-1});
+        std::vector<double> weights(qps.size(), 1);
         std::map<int, Groups> blocked;
-        std::map<int, double> earliest;
+        std::map<int, double> earliest, drain;
+        std::map<int,int> parent;
         for (int i = 0; i < int(qps.size()); ++i) {
             const Qp& q = qps[i];
-            // Charge in-flight packets even when the QP awaits its final ACK.
-            work[q.link][q.group] += double(wireBits) * (q.unsent + q.outstanding);
-            if (q.unsent || q.outstanding) {
-                double r = ready.at(q.consumer);
-                if (!earliest.count(q.group) || r < earliest[q.group]) earliest[q.group] = r;
-                if (cfg.enabled && r <= now) blocked[q.group].insert(q.consumer);
+            if (!q.unsent && !q.outstanding) continue;
+            double r = ready.at(q.consumer);
+            if (!earliest.count(q.group) || r < earliest[q.group]) earliest[q.group] = r;
+            if (cfg.enabled && r <= now) blocked[q.group].insert(q.consumer);
+            if (q.unsent) {
+                parent.emplace(q.group, q.group);
+                if (cfg.enabled) weights[i] = q.unsent / (r <= now ? 1.0 : cfg.beta);
             }
-            if (!q.unsent) continue;
-            members[q.link].insert(q.group);
-            rows[q.link][q.group].push_back(i);
-            if (cfg.enabled) {
-                bool waiting = ready.at(q.consumer) <= now;
-                weight[i] = q.unsent / (waiting ? 1.0 : cfg.beta);
+            int hop = 0;
+            for (int e : {q.link, q.second}) {
+                if (e < 0) continue;
+                auto [pos, fresh] = byLink.at(e).emplace(q.group, int(rows.size()));
+                if (fresh) rows.emplace_back();
+                int j = pos->second;
+                paths[i][hop++] = j;
+                Row& row = rows[j];
+                row.work += double(packetBits) * (q.unsent + q.outstanding);
+                if (!q.unsent) continue;
+                row.ids.push_back(i);
+                row.slope += weights[i];
+                row.recipient |= cfg.enabled && r <= now;
             }
         }
-        // Eq. 10. A group spanning both links connects their components.
-        bool joined = false;
-        for (int e : {0, 1}) {
-            for (int g : members[e]) {
-                drain[g] = std::max(drain[g], work[e][g] * members[e].size() / cap[e]);
-                if (members[1-e].count(g)) joined = true;
+
+        // Algorithm 1: union all groups sharing any directed edge. Outstanding
+        // data contributes to drain time but cannot claim a new grant on its own.
+        auto root = [&](int g) {
+            while (parent.at(g) != g) g = parent[g] = parent.at(parent.at(g));
+            return g;
+        };
+        for (int e = 0; e < int(byLink.size()); ++e) {
+            auto& link = byLink[e];
+            for (auto it = link.begin(); it != link.end(); )
+                if (rows[it->second].ids.empty()) it = link.erase(it);
+                else ++it;
+            for (auto [g,j] : link) {
+                drain[g] = std::max(drain[g], rows[j].work * link.size() / cap[e]);
+                parent[root(g)] = root(link.begin()->first);
             }
         }
-        auto components = members;
-        if (joined) {
-            components[0].insert(members[1].begin(), members[1].end());
-            components[1] = components[0];
-        }
-        std::map<Groups, History> next;
-        for (int e : {0, 1}) {
-            if (members[e].empty()) continue;
-            const Groups& component = components[e];
+        std::map<int,Groups> components;
+        for (auto [g,_] : parent) components[root(g)].insert(g);
+        std::map<Groups,History> next;
+        std::map<int,History> selected;
+        auto score = [&](int g) { return blocked.at(g).size() / std::max(1e-6, drain[g]); };
+        for (const auto& [key,component] : components) {
             History h = history[component];
-            // Eq. 11. Ordered group IDs break ties, tau0 = 1 microsecond.
-            auto score = [&](int g) { return blocked.at(g).size() / std::max(1e-6, drain[g]); };
-            if (!component.count(h.continuity)) {
+            if (!component.count(h.continuity))
                 h.continuity = *std::min_element(component.begin(), component.end(),
-                    [&](int a, int b) { return drain[a] < drain[b]; });
-            }
+                    [&](int a,int b) { return drain[a] < drain[b]; });
             if (!blocked.count(h.blocked)) {
                 h.blocked = -1;
-                for (int g : component) {
-                    if (blocked.count(g) && (h.blocked < 0 || score(g) > score(h.blocked))) {
+                for (int g : component)
+                    if (blocked.count(g) && (h.blocked < 0 || score(g) > score(h.blocked)))
                         h.blocked = g;
-                    }
-                }
             }
-            next[component] = h;
-            Groups recipients;
-            for (const auto& [g, ids] : rows[e]) {
-                for (int i : ids) {
-                    if (cfg.enabled && ready.at(qps[i].consumer) <= now) recipients.insert(g);
-                }
-            }
+            next[component] = selected[key] = h;
+        }
+        history.swap(next);
+        for (int e = 0; e < int(byLink.size()); ++e) {
+            const auto& link = byLink[e];
+            if (link.empty()) continue;
+            auto h = selected.at(root(link.begin()->first));
+            int recipients = 0;
+            for (auto [g,j] : link) recipients += rows[j].recipient;
             int winner = h.blocked >= 0 ? h.blocked : h.continuity;
-            bool boost = cfg.enabled && members[e].count(winner) &&
-                         (h.blocked < 0 || !recipients.empty());
-            double share = cap[e] / (members[e].size() + (boost ? cfg.alpha - 1 : 0));
-            std::map<int, double> budgets;
-            double donated = 0;
-            for (int g : members[e]) {
+            bool boost = cfg.enabled && link.count(winner) && (h.blocked < 0 || recipients);
+            double share = cap[e] / (link.size() + (boost ? cfg.alpha - 1 : 0));
+            double donated = 0, total = 0;
+            for (auto [g,j] : link) {
+                Row& row = rows[j];
                 double initial = share * (boost && winner == g ? cfg.alpha : 1);
-                budgets[g] = initial;
+                row.budget = initial;
                 double horizon = earliest.at(g) - now - cfg.guard;
-                if (!recipients.empty() && !blocked.count(g) && horizon > drain[g]) {
-                    double keep = std::max(work[e][g] / horizon, cfg.rho * initial);
-                    budgets[g] = std::min(initial, keep);
-                    donated += initial - budgets[g];
+                if (recipients && !blocked.count(g) && horizon > drain[g]) {
+                    double keep = std::max(row.work / horizon, cfg.rho * initial);
+                    row.budget = std::min(initial, keep);
+                    donated += initial - row.budget;
                 }
             }
-            for (int g : recipients) budgets[g] += donated / recipients.size();
-            double total = 0;
-            for (auto [g, b] : budgets) {
-                total += b;
-                fill(qps, rows[e][g], b, weight, rate);
+            for (auto [g,j] : link) {
+                if (rows[j].recipient) rows[j].budget += donated / recipients;
+                total += rows[j].budget;
             }
             if (std::abs(total - cap[e]) > cap[e] * 1e-9)
                 throw std::logic_error("IACC budget conservation failed");
         }
-        history.swap(next);
-        return rate;
+        auto rates = fill(qps, weights, rows, paths);
+        for (int e = 0; e < int(byLink.size()); ++e) {
+            double total = 0;
+            for (auto [g,j] : byLink[e])
+                for (int i : rows[j].ids) total += rates[i];
+            if (total > cap[e] * (1 + 1e-9))
+                throw std::logic_error("IACC path constraint failed");
+        }
+        return rates;
     }
 };
 } // namespace iacc

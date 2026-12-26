@@ -4,7 +4,9 @@ import os
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
-from network_rsi.evaluator import HERE
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
 
 
 def example(i):
@@ -26,7 +28,12 @@ class Handler(BaseHTTPRequestHandler):
         prompt = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if not prompt.get("messages"):
             return self.send_error(400)
-        code = example(self.server.index)
+        code = self.server.generator(self.server.index)
+        if self.server.diff:
+            # Exercise OpenEvolve's own patch application against the sampled parent.
+            text = prompt["messages"][-1]["content"]
+            parent = text.split("# Current Program\n```cpp\n")[-1].split("\n```")[0]
+            code = f"<<<<<<< SEARCH\n{parent.rstrip()}\n=======\n{code.rstrip()}\n>>>>>>> REPLACE"
         self.server.index += 1
         body = json.dumps({"choices":[{"index":0, "finish_reason":"stop",
                             "message":{"role":"assistant","content":code}}]}).encode()
@@ -41,10 +48,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def local_api():
+def local_api(generator=example, *, diff=False):
     os.environ["NO_PROXY"] = "127.0.0.1,localhost"
     with HTTPServer(("127.0.0.1",0), Handler) as server:
         server.index = 0
+        server.generator = generator
+        server.diff = diff
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:

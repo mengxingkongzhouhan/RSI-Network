@@ -1,0 +1,1098 @@
+{
+  "search": {
+    "model": "deepseek-flash",
+    "rounds": 10,
+    "responses": 10,
+    "best_round": 10,
+    "valid_children": 8,
+    "candidate": "fee0ee280e31",
+    "best_id": "073dc1ad-6b24-4ce7-a238-eb7949ab31cf",
+    "diff_based_evolution": false
+  },
+  "tokens": {
+    "completion": 10812,
+    "prompt": 56954,
+    "total": 67766
+  },
+  "runs": {
+    "live": "20261226-104404-257015-deepseek-lb.global.v1",
+    "repeat": "20261226-104807-137789-run-lb.global.v1",
+    "reference": "20261226-095104-716221-compare-lb.ep128.v1",
+    "baselines": "20261226-104254-200357-compare-lb.global.v1",
+    "weight": "20261226-104618-271263-run-lb.global.v1",
+    "more_base": "20261226-094742-732838-compare-lb.ep128.v1",
+    "more_weight": "20261226-095016-907285-run-lb.ep128.v1"
+  },
+  "order": [
+    "random",
+    "legacy",
+    "weight",
+    "full"
+  ],
+  "groups": {
+    "development_original": {
+      "n": 4,
+      "old_vs_random": 10.686902404847531,
+      "weight_vs_random": 14.601325701401857,
+      "full_vs_random": 24.584113190350052,
+      "full_vs_old": 15.560103903793843,
+      "full_vs_weight": 11.689628171560585,
+      "worst_vs_random": 26.26509398234328,
+      "wins_weight": 4,
+      "mean_us": [
+        39.931625,
+        35.245875,
+        31.489541666666668,
+        28.505083333333335
+      ]
+    },
+    "development_more": {
+      "n": 8,
+      "old_vs_random": 6.721116868399369,
+      "weight_vs_random": 7.74188929858256,
+      "full_vs_random": 20.443330536274395,
+      "full_vs_old": 14.7109540843401,
+      "full_vs_weight": 13.767289554409546,
+      "worst_vs_random": 20.591749091069957,
+      "wins_weight": 7,
+      "mean_us": [
+        34.423833333333334,
+        34.23914583333333,
+        34.867625000000004,
+        28.8878125
+      ]
+    },
+    "development_all": {
+      "n": 12,
+      "old_vs_random": 8.06223490935649,
+      "weight_vs_random": 10.087498455459565,
+      "full_vs_random": 21.848255543809515,
+      "full_vs_old": 14.99494861644839,
+      "full_vs_weight": 13.080224536433294,
+      "worst_vs_random": 22.529778607410123,
+      "wins_weight": 11,
+      "mean_us": [
+        36.25976388888889,
+        34.57472222222222,
+        33.741597222222225,
+        28.760236111111112
+      ]
+    },
+    "validation_original": {
+      "n": 2,
+      "old_vs_random": 4.187344134306836,
+      "weight_vs_random": 2.9147621107336263,
+      "full_vs_random": 16.003777859056576,
+      "full_vs_old": 12.332852709263808,
+      "full_vs_weight": 13.481983495010896,
+      "worst_vs_random": 14.46735016430667,
+      "wins_weight": 2,
+      "mean_us": [
+        71.1939375,
+        73.57956250000001,
+        76.24256249999999,
+        61.8183125
+      ]
+    },
+    "validation_more": {
+      "n": 4,
+      "old_vs_random": 6.714402719524171,
+      "weight_vs_random": 6.005430152105684,
+      "full_vs_random": 18.271541122269795,
+      "full_vs_old": 12.388984730405383,
+      "full_vs_weight": 13.04980807935353,
+      "worst_vs_random": 12.837396831793535,
+      "wins_weight": 4,
+      "mean_us": [
+        75.50040625,
+        71.60521875,
+        74.09728125,
+        62.541250000000005
+      ]
+    },
+    "validation_all": {
+      "n": 6,
+      "old_vs_random": 5.879543713379398,
+      "weight_vs_random": 4.986297319792121,
+      "full_vs_random": 17.52250585911196,
+      "full_vs_old": 12.370278051220652,
+      "full_vs_weight": 13.19410588756188,
+      "worst_vs_random": 13.384136945538438,
+      "wins_weight": 6,
+      "mean_us": [
+        74.06491666666666,
+        72.26333333333334,
+        74.812375,
+        62.300270833333336
+      ]
+    },
+    "prefill-uniform": {
+      "n": 3,
+      "old_vs_random": 20.22987916058453,
+      "weight_vs_random": 19.54649320188312,
+      "full_vs_random": 27.995184370695327,
+      "full_vs_old": 9.734603794499774,
+      "full_vs_weight": 10.501333633613541,
+      "worst_vs_random": 29.060102583552904,
+      "wins_weight": 3,
+      "mean_us": [
+        17.1755,
+        13.705999999999998,
+        13.821333333333333,
+        12.3705
+      ]
+    },
+    "prefill-hot": {
+      "n": 3,
+      "old_vs_random": 2.0047189651507757,
+      "weight_vs_random": 5.0069799165106454,
+      "full_vs_random": 20.138203595215497,
+      "full_vs_old": 18.504446784142658,
+      "full_vs_weight": 15.928774204047858,
+      "worst_vs_random": 21.30171872804788,
+      "wins_weight": 3,
+      "mean_us": [
+        110.9165,
+        108.28699999999999,
+        105.2355,
+        88.2045
+      ]
+    },
+    "prefill-local": {
+      "n": 3,
+      "old_vs_random": 1.8634396389652141,
+      "weight_vs_random": 1.9739849990589975,
+      "full_vs_random": 3.2313127199540492,
+      "full_vs_old": 1.3938465704896985,
+      "full_vs_weight": 1.2826469798685403,
+      "worst_vs_random": 3.39708213324611,
+      "wins_weight": 2,
+      "mean_us": [
+        10.431666666666667,
+        10.236166666666668,
+        10.224833333333335,
+        10.097666666666667
+      ]
+    },
+    "decode-small": {
+      "n": 3,
+      "old_vs_random": 6.8678724136989056,
+      "weight_vs_random": 12.762682837424355,
+      "full_vs_random": 32.96227944745242,
+      "full_vs_old": 28.01869527738757,
+      "full_vs_weight": 23.154765949970766,
+      "worst_vs_random": 33.21281480163184,
+      "wins_weight": 3,
+      "mean_us": [
+        6.5153888888888885,
+        6.0697222222222225,
+        5.684722222222223,
+        4.368277777777777
+      ]
+    },
+    "prefill-rotating": {
+      "n": 3,
+      "old_vs_random": -0.9352245329729891,
+      "weight_vs_random": -6.638873422879543,
+      "full_vs_random": 14.13106670068377,
+      "full_vs_old": 14.926693137473512,
+      "full_vs_weight": 19.47689379762998,
+      "worst_vs_random": 8.185894226509093,
+      "wins_weight": 3,
+      "mean_us": [
+        110.27033333333334,
+        111.22483333333334,
+        117.54833333333333,
+        94.60408333333334
+      ]
+    },
+    "decode-burst": {
+      "n": 3,
+      "old_vs_random": 12.234204336586584,
+      "weight_vs_random": 15.344157273645243,
+      "full_vs_random": 20.779998325489977,
+      "full_vs_old": 9.737043827047353,
+      "full_vs_weight": 6.4211055926946425,
+      "worst_vs_random": 18.28807055881223,
+      "wins_weight": 3,
+      "mean_us": [
+        37.859500000000004,
+        33.30183333333333,
+        32.07641666666667,
+        29.996458333333333
+      ]
+    }
+  },
+  "cases": [
+    {
+      "name": "prefill-uniform",
+      "seed": 101,
+      "split": "development",
+      "original": true,
+      "batches": 2,
+      "us": [
+        17.2245,
+        13.2275,
+        14.283,
+        12.17
+      ],
+      "max_us": [
+        18.156,
+        13.395,
+        14.415,
+        12.69
+      ],
+      "route": {
+        "calls": 258,
+        "pairs": 12154,
+        "asymmetric": 3498,
+        "dispatch_packets": [
+          1967,
+          1950,
+          1930,
+          1923,
+          1904,
+          1895,
+          1900,
+          1906
+        ],
+        "combine_packets": [
+          1948,
+          1947,
+          1935,
+          1913,
+          1919,
+          1906,
+          1911,
+          1896
+        ]
+      }
+    },
+    {
+      "name": "prefill-hot",
+      "seed": 102,
+      "split": "development",
+      "original": true,
+      "batches": 2,
+      "us": [
+        125.8945,
+        111.613,
+        96.1705,
+        87.6765
+      ],
+      "max_us": [
+        141.866,
+        117.386,
+        100.903,
+        92.61
+      ],
+      "route": {
+        "calls": 258,
+        "pairs": 7866,
+        "asymmetric": 3433,
+        "dispatch_packets": [
+          1943,
+          1914,
+          1933,
+          1945,
+          1875,
+          1865,
+          1911,
+          1933
+        ],
+        "combine_packets": [
+          1941,
+          1904,
+          1912,
+          1922,
+          1904,
+          1903,
+          1909,
+          1924
+        ]
+      }
+    },
+    {
+      "name": "prefill-local",
+      "seed": 103,
+      "split": "development",
+      "original": true,
+      "batches": 2,
+      "us": [
+        9.936,
+        9.8595,
+        9.8595,
+        9.665
+      ],
+      "max_us": [
+        10.09,
+        10.054,
+        10.054,
+        9.829
+      ],
+      "route": {
+        "calls": 258,
+        "pairs": 3125,
+        "asymmetric": 538,
+        "dispatch_packets": [
+          486,
+          454,
+          449,
+          427,
+          401,
+          381,
+          355,
+          331
+        ],
+        "combine_packets": [
+          469,
+          436,
+          422,
+          408,
+          389,
+          395,
+          390,
+          375
+        ]
+      }
+    },
+    {
+      "name": "decode-small",
+      "seed": 104,
+      "split": "development",
+      "original": true,
+      "batches": 6,
+      "us": [
+        6.6715,
+        6.2835,
+        5.645166666666667,
+        4.5088333333333335
+      ],
+      "max_us": [
+        7.828,
+        6.529,
+        6.172,
+        5.206
+      ],
+      "route": {
+        "calls": 774,
+        "pairs": 5647,
+        "asymmetric": 319,
+        "dispatch_packets": [
+          1002,
+          870,
+          794,
+          749,
+          694,
+          641,
+          557,
+          464
+        ],
+        "combine_packets": [
+          892,
+          812,
+          782,
+          754,
+          717,
+          678,
+          607,
+          529
+        ]
+      }
+    },
+    {
+      "name": "prefill-uniform",
+      "seed": 1101,
+      "split": "development",
+      "original": false,
+      "batches": 2,
+      "us": [
+        17.517,
+        14.3005,
+        13.8235,
+        12.878
+      ],
+      "max_us": [
+        18.831,
+        14.57,
+        13.915,
+        13.259
+      ],
+      "route": {
+        "calls": 258,
+        "pairs": 12039,
+        "asymmetric": 3480,
+        "dispatch_packets": [
+          1942,
+          1939,
+          1938,
+          1919,
+          1908,
+          1894,
+          1899,
+          1893
+        ],
+        "combine_packets": [
+          1955,
+          1936,
+          1922,
+          1931,
+          1906,
+          1904,
+          1901,
+          1877
+        ]
+      }
+    },
+    {
+      "name": "prefill-hot",
+      "seed": 1102,
+      "split": "development",
+      "original": false,
+      "batches": 2,
+      "us": [
+        104.0865,
+        110.4105,
+        102.994,
+        90.28
+      ],
+      "max_us": [
+        106.702,
+        112.68,
+        110.52,
+        93.979
+      ],
+      "route": {
+        "calls": 258,
+        "pairs": 7660,
+        "asymmetric": 3476,
+        "dispatch_packets": [
+          1995,
+          1932,
+          1920,
+          1860,
+          1931,
+          1922,
+          1897,
+          1839
+        ],
+        "combine_packets": [
+          1958,
+          1929,
+          1910,
+          1913,
+          1918,
+          1890,
+          1891,
+          1887
+        ]
+      }
+    },
+    {
+      "name": "prefill-local",
+      "seed": 1103,
+      "split": "development",
+      "original": false,
+      "batches": 2,
+      "us": [
+        10.3825,
+        10.0725,
+        10.0385,
+        9.8515
+      ],
+      "max_us": [
+        10.798,
+        10.367,
+        10.367,
+        9.993
+      ],
+      "route": {
+        "calls": 258,
+        "pairs": 3099,
+        "asymmetric": 567,
+        "dispatch_packets": [
+          496,
+          455,
+          441,
+          417,
+          399,
+          366,
+          343,
+          333
+        ],
+        "combine_packets": [
+          461,
+          434,
+          418,
+          404,
+          392,
+          394,
+          381,
+          366
+        ]
+      }
+    },
+    {
+      "name": "decode-small",
+      "seed": 1104,
+      "split": "development",
+      "original": false,
+      "batches": 6,
+      "us": [
+        6.444833333333333,
+        5.843666666666667,
+        5.538,
+        4.284333333333333
+      ],
+      "max_us": [
+        6.783,
+        5.963,
+        6.201,
+        4.55
+      ],
+      "route": {
+        "calls": 773,
+        "pairs": 5611,
+        "asymmetric": 319,
+        "dispatch_packets": [
+          1022,
+          881,
+          801,
+          745,
+          691,
+          631,
+          546,
+          442
+        ],
+        "combine_packets": [
+          918,
+          812,
+          789,
+          750,
+          715,
+          671,
+          602,
+          502
+        ]
+      }
+    },
+    {
+      "name": "prefill-uniform",
+      "seed": 2101,
+      "split": "development",
+      "original": false,
+      "batches": 2,
+      "us": [
+        16.785,
+        13.59,
+        13.3575,
+        12.0635
+      ],
+      "max_us": [
+        16.979,
+        13.94,
+        14.031,
+        12.317
+      ],
+      "route": {
+        "calls": 258,
+        "pairs": 12218,
+        "asymmetric": 3475,
+        "dispatch_packets": [
+          1968,
+          1958,
+          1947,
+          1939,
+          1906,
+          1900,
+          1905,
+          1905
+        ],
+        "combine_packets": [
+          1964,
+          1952,
+          1940,
+          1916,
+          1935,
+          1915,
+          1907,
+          1899
+        ]
+      }
+    },
+    {
+      "name": "prefill-hot",
+      "seed": 2102,
+      "split": "development",
+      "original": false,
+      "batches": 2,
+      "us": [
+        102.7685,
+        102.8375,
+        116.542,
+        86.657
+      ],
+      "max_us": [
+        107.369,
+        105.201,
+        121.372,
+        91.02
+      ],
+      "route": {
+        "calls": 258,
+        "pairs": 7879,
+        "asymmetric": 3437,
+        "dispatch_packets": [
+          2005,
+          1915,
+          1923,
+          1910,
+          1937,
+          1924,
+          1877,
+          1909
+        ],
+        "combine_packets": [
+          1951,
+          1946,
+          1924,
+          1917,
+          1909,
+          1900,
+          1916,
+          1937
+        ]
+      }
+    },
+    {
+      "name": "prefill-local",
+      "seed": 2103,
+      "split": "development",
+      "original": false,
+      "batches": 2,
+      "us": [
+        10.9765,
+        10.7765,
+        10.7765,
+        10.7765
+      ],
+      "max_us": [
+        11.065,
+        11.065,
+        11.065,
+        11.065
+      ],
+      "route": {
+        "calls": 258,
+        "pairs": 3012,
+        "asymmetric": 516,
+        "dispatch_packets": [
+          487,
+          446,
+          432,
+          406,
+          383,
+          362,
+          338,
+          314
+        ],
+        "combine_packets": [
+          468,
+          424,
+          389,
+          396,
+          382,
+          381,
+          363,
+          365
+        ]
+      }
+    },
+    {
+      "name": "decode-small",
+      "seed": 2104,
+      "split": "development",
+      "original": false,
+      "batches": 6,
+      "us": [
+        6.429833333333333,
+        6.082,
+        5.871,
+        4.3116666666666665
+      ],
+      "max_us": [
+        6.857,
+        6.381,
+        6.381,
+        4.579
+      ],
+      "route": {
+        "calls": 774,
+        "pairs": 5632,
+        "asymmetric": 312,
+        "dispatch_packets": [
+          1011,
+          879,
+          803,
+          747,
+          687,
+          628,
+          555,
+          439
+        ],
+        "combine_packets": [
+          919,
+          814,
+          769,
+          756,
+          713,
+          669,
+          609,
+          500
+        ]
+      }
+    },
+    {
+      "name": "prefill-rotating",
+      "seed": 201,
+      "split": "validation",
+      "original": true,
+      "batches": 4,
+      "us": [
+        104.3545,
+        115.656,
+        121.7615,
+        93.7755
+      ],
+      "max_us": [
+        116.101,
+        125.2,
+        130.324,
+        104.844
+      ],
+      "route": {
+        "calls": 516,
+        "pairs": 10982,
+        "asymmetric": 5004,
+        "dispatch_packets": [
+          2921,
+          2865,
+          2895,
+          2883,
+          2850,
+          2862,
+          2845,
+          2894
+        ],
+        "combine_packets": [
+          2897,
+          2881,
+          2899,
+          2836,
+          2888,
+          2839,
+          2905,
+          2870
+        ]
+      },
+      "no_history_us": 96.37125
+    },
+    {
+      "name": "decode-burst",
+      "seed": 202,
+      "split": "validation",
+      "original": true,
+      "batches": 8,
+      "us": [
+        38.033375,
+        31.503125,
+        30.723625,
+        29.861125
+      ],
+      "max_us": [
+        44.568,
+        36.736,
+        36.251,
+        36.106
+      ],
+      "route": {
+        "calls": 1032,
+        "pairs": 10185,
+        "asymmetric": 4840,
+        "dispatch_packets": [
+          1480,
+          1481,
+          1461,
+          1443,
+          1438,
+          1416,
+          1415,
+          1406
+        ],
+        "combine_packets": [
+          1453,
+          1478,
+          1472,
+          1447,
+          1436,
+          1414,
+          1434,
+          1406
+        ]
+      },
+      "no_history_us": 30.052875
+    },
+    {
+      "name": "prefill-rotating",
+      "seed": 1201,
+      "split": "validation",
+      "original": false,
+      "batches": 4,
+      "us": [
+        117.02075,
+        109.96425,
+        119.5705,
+        97.35675
+      ],
+      "max_us": [
+        121.404,
+        120.896,
+        128.552,
+        109.691
+      ],
+      "route": {
+        "calls": 516,
+        "pairs": 11118,
+        "asymmetric": 5041,
+        "dispatch_packets": [
+          2942,
+          2951,
+          2884,
+          2876,
+          2854,
+          2851,
+          2860,
+          2877
+        ],
+        "combine_packets": [
+          2887,
+          2890,
+          2889,
+          2868,
+          2922,
+          2871,
+          2875,
+          2893
+        ]
+      },
+      "no_history_us": 95.8785
+    },
+    {
+      "name": "decode-burst",
+      "seed": 1202,
+      "split": "validation",
+      "original": false,
+      "batches": 8,
+      "us": [
+        37.245375,
+        36.535,
+        33.9345,
+        30.8075
+      ],
+      "max_us": [
+        44.791,
+        43.68,
+        40.132,
+        38.587
+      ],
+      "route": {
+        "calls": 1032,
+        "pairs": 10199,
+        "asymmetric": 4994,
+        "dispatch_packets": [
+          1489,
+          1472,
+          1458,
+          1453,
+          1439,
+          1423,
+          1412,
+          1419
+        ],
+        "combine_packets": [
+          1490,
+          1471,
+          1470,
+          1424,
+          1446,
+          1401,
+          1437,
+          1426
+        ]
+      },
+      "no_history_us": 32.599625
+    },
+    {
+      "name": "prefill-rotating",
+      "seed": 2201,
+      "split": "validation",
+      "original": false,
+      "batches": 4,
+      "us": [
+        109.43575,
+        108.05425,
+        111.313,
+        92.68
+      ],
+      "max_us": [
+        113.052,
+        116.584,
+        118.499,
+        107.241
+      ],
+      "route": {
+        "calls": 516,
+        "pairs": 11019,
+        "asymmetric": 5146,
+        "dispatch_packets": [
+          2931,
+          2891,
+          2877,
+          2870,
+          2883,
+          2852,
+          2850,
+          2874
+        ],
+        "combine_packets": [
+          2884,
+          2854,
+          2875,
+          2863,
+          2872,
+          2886,
+          2896,
+          2898
+        ]
+      },
+      "no_history_us": 86.5925
+    },
+    {
+      "name": "decode-burst",
+      "seed": 2202,
+      "split": "validation",
+      "original": false,
+      "batches": 8,
+      "us": [
+        38.29975,
+        31.867375,
+        31.571125,
+        29.32075
+      ],
+      "max_us": [
+        46.11,
+        38.293,
+        38.599,
+        36.045
+      ],
+      "route": {
+        "calls": 1032,
+        "pairs": 10136,
+        "asymmetric": 4912,
+        "dispatch_packets": [
+          1479,
+          1474,
+          1465,
+          1441,
+          1428,
+          1423,
+          1402,
+          1386
+        ],
+        "combine_packets": [
+          1500,
+          1447,
+          1437,
+          1427,
+          1427,
+          1427,
+          1414,
+          1419
+        ]
+      },
+      "no_history_us": 31.112375
+    }
+  ],
+  "trials": [
+    {
+      "round": 0,
+      "id": "63735e160c77",
+      "score": 1.119656609082021,
+      "error": null
+    },
+    {
+      "round": 1,
+      "id": "9336a41db29b",
+      "score": 1.2569484844113943,
+      "error": null
+    },
+    {
+      "round": 2,
+      "id": "fd2397214030",
+      "score": 1.3078734372456196,
+      "error": null
+    },
+    {
+      "round": 3,
+      "id": "ac8d1e0deffb",
+      "score": 1.3078734372456196,
+      "error": null
+    },
+    {
+      "round": 4,
+      "id": "fd437635e674",
+      "score": 1.313315118647704,
+      "error": null
+    },
+    {
+      "round": 5,
+      "id": "8e24326d01c5",
+      "score": 1.3116006031881227,
+      "error": null
+    },
+    {
+      "round": 6,
+      "id": "f7461923a939",
+      "score": 0.0,
+      "error": "Duplicate or constants-only change. Redesign the routing algorithm."
+    },
+    {
+      "round": 7,
+      "id": "36d43c2162f7",
+      "score": 1.3195388610819763,
+      "error": null
+    },
+    {
+      "round": 8,
+      "id": "e3d84fd529e3",
+      "score": 1.307238746358003,
+      "error": null
+    },
+    {
+      "round": 9,
+      "id": "358a2cd8a913",
+      "score": 0.0,
+      "error": "Duplicate or constants-only change. Redesign the routing algorithm."
+    },
+    {
+      "round": 10,
+      "id": "fee0ee280e31",
+      "score": 1.3259805623236982,
+      "error": null
+    }
+  ],
+  "ablation": {
+    "without_state_vs_random_pct": 16.60582301071306,
+    "full_vs_without_state_pct": 1.0992168536139713
+  }
+}

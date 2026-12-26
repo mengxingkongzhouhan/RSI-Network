@@ -1,0 +1,15 @@
+mode: compare
+task: cc.global.v1
+algorithm:
+  baseline: iacc
+  initial: reference/ep128.cpp
+scenario:
+  type: moe_ep128
+  spec: ../network_rsi/moe.json
+executor: ns3
+evaluation: batch_latency
+evolution:
+  engine: adrs
+  iterations: 1
+  islands: 1
+  migration_interval: 5

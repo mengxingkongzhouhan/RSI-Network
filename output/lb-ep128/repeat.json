@@ -1,0 +1,175 @@
+{
+  "propagation_ns": 200,
+  "expert_base_ns": 800,
+  "expert_per_assignment_ns": 45,
+  "cases": [
+    {
+      "name": "prefill-uniform-1101",
+      "split": "development",
+      "seed": 1101,
+      "tokens_per_rank": 32,
+      "releases_ns": [
+        0,
+        20000
+      ],
+      "routing": "uniform",
+      "bias": 0
+    },
+    {
+      "name": "prefill-hot-1102",
+      "split": "development",
+      "seed": 1102,
+      "tokens_per_rank": 32,
+      "releases_ns": [
+        0,
+        20000
+      ],
+      "routing": "hot",
+      "bias": 0.55
+    },
+    {
+      "name": "prefill-local-1103",
+      "split": "development",
+      "seed": 1103,
+      "tokens_per_rank": 32,
+      "releases_ns": [
+        0,
+        20000
+      ],
+      "routing": "local",
+      "bias": 0.8
+    },
+    {
+      "name": "decode-small-1104",
+      "split": "development",
+      "seed": 1104,
+      "tokens_per_rank": 4,
+      "releases_ns": [
+        0,
+        6000,
+        12000,
+        18000,
+        24000,
+        30000
+      ],
+      "routing": "uniform",
+      "bias": 0
+    },
+    {
+      "name": "prefill-rotating-1201",
+      "split": "validation",
+      "seed": 1201,
+      "tokens_per_rank": 24,
+      "releases_ns": [
+        0,
+        1500,
+        3000,
+        4500
+      ],
+      "routing": "rotating",
+      "bias": 0.65
+    },
+    {
+      "name": "decode-burst-1202",
+      "split": "validation",
+      "seed": 1202,
+      "tokens_per_rank": 6,
+      "releases_ns": [
+        0,
+        250,
+        500,
+        750,
+        12000,
+        12250,
+        12500,
+        12750
+      ],
+      "routing": "hot",
+      "bias": 0.4
+    },
+    {
+      "name": "prefill-uniform-2101",
+      "split": "development",
+      "seed": 2101,
+      "tokens_per_rank": 32,
+      "releases_ns": [
+        0,
+        20000
+      ],
+      "routing": "uniform",
+      "bias": 0
+    },
+    {
+      "name": "prefill-hot-2102",
+      "split": "development",
+      "seed": 2102,
+      "tokens_per_rank": 32,
+      "releases_ns": [
+        0,
+        20000
+      ],
+      "routing": "hot",
+      "bias": 0.55
+    },
+    {
+      "name": "prefill-local-2103",
+      "split": "development",
+      "seed": 2103,
+      "tokens_per_rank": 32,
+      "releases_ns": [
+        0,
+        20000
+      ],
+      "routing": "local",
+      "bias": 0.8
+    },
+    {
+      "name": "decode-small-2104",
+      "split": "development",
+      "seed": 2104,
+      "tokens_per_rank": 4,
+      "releases_ns": [
+        0,
+        6000,
+        12000,
+        18000,
+        24000,
+        30000
+      ],
+      "routing": "uniform",
+      "bias": 0
+    },
+    {
+      "name": "prefill-rotating-2201",
+      "split": "validation",
+      "seed": 2201,
+      "tokens_per_rank": 24,
+      "releases_ns": [
+        0,
+        1500,
+        3000,
+        4500
+      ],
+      "routing": "rotating",
+      "bias": 0.65
+    },
+    {
+      "name": "decode-burst-2202",
+      "split": "validation",
+      "seed": 2202,
+      "tokens_per_rank": 6,
+      "releases_ns": [
+        0,
+        250,
+        500,
+        750,
+        12000,
+        12250,
+        12500,
+        12750
+      ],
+      "routing": "hot",
+      "bias": 0.4
+    }
+  ]
+}

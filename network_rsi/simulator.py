@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / ".local"
@@ -25,7 +26,18 @@ def simulate_batch(jobs):
     return run_batch(args)
 
 
-def run_batch(args):
+def replay_moe(data):
+    """Pass a numeric workload file outside the shell argument list."""
+    binary = engine()
+    if binary == VM:
+        from network_rsi.guest import run_guest
+        return run_guest([["-2"]], moe_data=data)[0]
+    with tempfile.TemporaryDirectory() as folder:
+        (Path(folder) / "moe.dat").write_bytes(data)
+        return run_batch([["-2"]], cwd=folder, timeout=120)[0]
+
+
+def run_batch(args, *, cwd=None, timeout=12):
     binary = engine()
     if not binary.exists():
         raise FileNotFoundError("Build the ns-3 scenario first or set NS3_BINARY")
@@ -36,8 +48,8 @@ def run_batch(args):
            {"SYSTEMROOT","PATH","TEMP","TMP","LD_LIBRARY_PATH","WINDIR"}}
     out = []
     for a in args:
-        result = subprocess.run([str(binary), *a], env=env, cwd=binary.parent,
-                                capture_output=True, text=True, timeout=12)
+        result = subprocess.run([str(binary), *a], env=env, cwd=cwd or binary.parent,
+                                capture_output=True, text=True, timeout=timeout)
         if result.returncode:
             raise RuntimeError(f"Simulator exit {result.returncode}: {result.stderr[-500:]}")
         out.append(json.loads(result.stdout))

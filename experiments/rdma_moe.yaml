@@ -1,0 +1,12 @@
+mode: compare
+task: cc.rdma.v1
+algorithm:
+  baseline: dcqcn
+  initial: hpcc
+  candidates:
+    timely: timely
+scenario:
+  type: moe_ep128
+  spec: ../network_rsi/moe.json
+executor: alibaba_qp
+evaluation: batch_latency
