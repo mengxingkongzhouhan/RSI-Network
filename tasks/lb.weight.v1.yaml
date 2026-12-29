@@ -1,6 +1,7 @@
 id: lb.weight.v1
 suffix: .py
 parser: balance
+builder: identity
 
 evolution:
   kind: routing

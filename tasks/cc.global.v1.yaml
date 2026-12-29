@@ -1,6 +1,7 @@
 id: cc.global.v1
 suffix: .cpp
 parser: controller
+builder: moe_controller
 
 evolution:
   kind: whole

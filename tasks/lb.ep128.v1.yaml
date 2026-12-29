@@ -1,6 +1,7 @@
 id: lb.ep128.v1
 suffix: .py
 parser: balance
+builder: identity
 
 evolution:
   kind: fabric

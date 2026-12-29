@@ -1,14 +1,14 @@
 # RSI-Network 模块化实验框架
 
-当前五类实验模块共用一个编排入口，支持原生 ns-3.37 和 [Alibaba RDMA 仿真后端](rdma-ep128.md)。实机尚未接入。
+当前五类实验模块共用一个编排入口，支持原生 ns-3.37 和 [Alibaba RDMA 仿真后端](rdma-ep128.md)。真实网络通过 `environments/*.yaml` 的 `kind: real_network` 与 `RealNetworkDriver` 适配器接入；本仓库提供接口和生命周期，不包含具体硬件的驱动实现。
 
 | 可替换部分 | 实现 | 当前接口 |
 |---|---|---|
-| 算法 | [algorithms/formats.py](../network_rsi/algorithms/formats.py) | 源码转换为 `Program`，保留任务类型、结构指纹和元数据 |
+| 算法 | [algorithms/formats.py](../network_rsi/algorithms/formats.py)、[builders.py](../network_rsi/builders.py) | parser 把源码转换为 `Program`，Builder 把 `Program` 转换为 `Artifact` |
 | 场景 | [scenarios/catalog.py](../network_rsi/scenarios/catalog.py) | `prepare` 固化输入和种子清单，`cases` 按分组取数据 |
-| 执行 | [executors/ns3.py](../network_rsi/executors/ns3.py)、[executors/qp_backend.py](../network_rsi/executors/qp_backend.py) | `check` 检查后端，`run` 返回观测和执行耗时 |
+| 执行 | [executors/ns3.py](../network_rsi/executors/ns3.py)、[executors/qp_backend.py](../network_rsi/executors/qp_backend.py)、[executors/real_network.py](../network_rsi/executors/real_network.py) | `Environment` 的 `deploy / collect / rollback / teardown` 生命周期 |
 | 评估 | [evaluation/objectives.py](../network_rsi/evaluation/objectives.py) | `score` 处理配对观测，`rescore` 读取归档重评 |
-| 进化 | [evolution/search.py](../network_rsi/evolution/search.py) | ADRS 管理搜索，通过[统一回调](../network_rsi/evolution/adrs_callback.py)评价开发集 |
+| 进化 | [core/search.py](../network_rsi/core/search.py)、[evolution/search.py](../network_rsi/evolution/search.py) | `SearchEngine` 协议只接收开发集反馈，不拥有运行和官方归档 |
 
 [core/experiment.py](../network_rsi/core/experiment.py) 定义五个模块之间的运行时约定和冻结顺序。[core/specs.py](../network_rsi/core/specs.py) 定义 `TaskSpec`、`ScenarioSpec`、`EnvironmentSpec`、`EvaluationSpec`、`SearchSpec`、`ExperimentSpec` 以及 YAML 解析；[core/catalog.py](../network_rsi/core/catalog.py) 负责解析插件；[core/runner.py](../network_rsi/core/runner.py) 负责一次实验的执行顺序；[core/archive.py](../network_rsi/core/archive.py) 负责归档；[core/registry.py](../network_rsi/core/registry.py) 只是薄门面。示例命令见 [README](../README.md)。
 
@@ -155,11 +155,29 @@ evolution:
 | `cc.rdma.policy.v1` | [DCQCN 种子](../network_rsi/algorithms/dcqcn.cpp) 或自定义发送端 | `incast_ep128` | `batch_times` | `incast_latency` |
 
 1. **换算法或流量**。已有接口只需换文件路径。场景文件沿用 [MoE](../network_rsi/scenarios/moe.json) 或 [双路径](../network_rsi/scenarios/scenarios.json) 的结构。两种拓扑目前固定在对应的 ns-3 场景中。扩展场景格式时注册 `Scenario`，清单按场景名和随机种子标识样本，开发与验证种子互斥。
-2. **换执行器**。实现 `Executor` 并在 `EXECUTORS[(后端名, 任务名)]` 注册。每条观测附带 `case` 或 `name` 以及 `seed`，按清单顺序返回。算法错误抛出 `InvalidCandidate`，环境故障单独报错。可替换后端示例见[测试](../tests/test_experiments.py)。真实硬件的能力映射和回滚还需在后端实现。
+2. **换执行环境**。实现 `Environment` 生命周期（默认的 `run` 可被 `deploy/collect/rollback/teardown` 覆盖），在 [core/catalog.py](../network_rsi/core/catalog.py) 的插件目录注册。每条观测附带 `case` 或 `name` 以及 `seed`，按清单顺序返回。算法错误抛出 `InvalidCandidate`，环境故障单独报错。真实网络环境实现 `RealNetworkDriver` 协议，由 `kind: real_network` 的 YAML 通过 driver 工厂加载。可替换后端示例见[测试](../tests/test_experiments.py)与[测试](../tests/test_extensions.py)。
 3. **换评价规则**。在 `OBJECTIVES` 中注册规则并声明所需观测格式。批次时延默认对每个场景取算术平均，再计算基线与候选之比的几何平均。`max_batch_latency` 则对每个场景取最大值，支持运行、对比和离线重评。单跑时相对分母为自身，绝对时延见归档的 `elapsed_ns`。双路径指标直接从包计数计算。
-4. **换进化器**。在 `ENGINES` 注册搜索函数，返回入选源码及开发观测。任务由 [core/specs.py](../network_rsi/core/specs.py) 读取 `tasks/*.yaml`，提示词、离线候选、长度和 token 上限等写在各任务配置及其 `tasks/prompts/*.txt` 模板中，不需要修改搜索代码。新增 parser、场景或执行后端时按各自插件接口注册。
+4. **换进化器**。实现 `SearchEngine` 协议并在 `ENGINES` 注册，返回入选源码及开发观测。搜索器只消费 Runner 返回的 `TrialResult`，不拥有执行、归档或评分。任务由 [core/specs.py](../network_rsi/core/specs.py) 读取 `tasks/*.yaml`，提示词、离线候选、长度和 token 上限等写在各任务配置及其 `tasks/prompts/*.txt` 模板中。新增 parser、场景或执行后端时按各自插件接口注册。
 
 每次运行的 `settings.json` 保存配置，`manifest.json` 保存输入哈希与分组，`observations.json` 保存原始观测、算法源码哈希和执行计时，`scores.json` 保存评分。进化模式另有 `trials/`、`search.json`、`frozen.cpp` 或 `frozen.py`。选优只用开发集，冻结后才测验证集。内置的无调速回放遇到 Linux 客体段错误时，保存 guest_failure.txt 并用相同输入重新启动一次，重试不涉及生成的控制器或模型调用。旧实验目录未改写，`--rescore` 读取新归档格式。
+
+### 多阶段发布与回滚
+
+实验 YAML 可声明 `promotion` 阶段。每个阶段使用一个 `Environment`，在目标环境上分别部署基线和冻结的 winner、采集观测、按同一 `Objective` 算分；低于 `min_score` 或采集失败会调用 `rollback` 并写入 `promotion.json`。阶段按声明顺序执行，任一步失败都会停止后续阶段：
+
+```yaml
+promotion:
+  - name: shadow
+    environment: lab-shadow
+    split: validation
+    min_score: 1.0
+  - name: canary
+    environment: lab-canary
+    split: validation
+    min_score: 1.0
+```
+
+`real_network` 环境的 YAML `options` 需提供 `driver`（`module:factory` 形式）、`interfaces`、`scenario_format`、`observation_format`。driver 实现 `check/deploy/collect/rollback/teardown`，负责具体的硬件部署、遥测与恢复；框架只负责生命周期、阶段门槛和归档。
 
 ## 完整负载均衡策略
 

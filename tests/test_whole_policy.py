@@ -28,6 +28,7 @@ class WholePolicyTests(unittest.TestCase):
         self.task = "cc.global.v1"
         self.profile = get_task(self.task).evolution
         self.algorithm = registry.ALGORITHMS[self.task]
+        self.builder = registry.CATALOG.builders[self.task]
 
     def evaluate(self, source, measure_fn=None):
         if measure_fn is None:
@@ -43,6 +44,7 @@ class WholePolicyTests(unittest.TestCase):
             scenarios.MOE,
             replace(executors.MOE, run=run),
             Objective("batch_times", score),
+            self.builder,
         )
         return development(
             self.experiment,

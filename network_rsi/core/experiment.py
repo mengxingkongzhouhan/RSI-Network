@@ -39,6 +39,18 @@ class Program:
 
 
 @dataclass(frozen=True)
+class Artifact:
+    payload: object
+    digest: str
+    metadata: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Builder:
+    build: Callable[[Program], Artifact]
+
+
+@dataclass(frozen=True)
 class Algorithm:
     interface: str
     suffix: str
@@ -53,12 +65,34 @@ class Scenario:
 
 
 @dataclass(frozen=True)
+class Deployment:
+    artifact: object
+    cases: object
+    target: Path
+    stage: str | None = None
+    handle: object = None
+
+
+@dataclass(frozen=True)
 class Environment:
     interfaces: frozenset
     scenario_format: str
     observation_format: str
     check: Callable[[], None]
     run: Callable[[object, object, Path], tuple[list, dict]]
+
+    def deploy(self, artifact, cases, target: Path, *, stage=None) -> Deployment:
+        target.mkdir(parents=True, exist_ok=True)
+        return Deployment(artifact, cases, target, stage)
+
+    def collect(self, deployment: Deployment):
+        return self.run(deployment.artifact, deployment.cases, deployment.target)
+
+    def rollback(self, deployment: Deployment) -> None:
+        """Undo side effects of a failed candidate run (default: none)."""
+
+    def teardown(self, deployment: Deployment) -> None:
+        """Release temporary resources after a run (default: none)."""
 
 
 @dataclass(frozen=True)
@@ -74,6 +108,7 @@ class Experiment:
     scenario: Scenario
     environment: Environment
     objective: Objective
+    builder: Builder
 
     def __post_init__(self):
         if self.algorithm.interface not in self.environment.interfaces:
@@ -88,13 +123,21 @@ class Experiment:
             raise ValueError("unknown split")
         cases = self.scenario.cases(self.folder, split)
         target = self.folder / "sim" / label / split
-        rows, timing = self.environment.run(program.payload, cases, target)
+        artifact = self.builder.build(program)
+        deployment = self.environment.deploy(artifact.payload, cases, target)
+        try:
+            rows, timing = self.environment.collect(deployment)
+        except BaseException:
+            self.environment.rollback(deployment)
+            raise
+        finally:
+            self.environment.teardown(deployment)
         if not rows:
-            raise RuntimeError("executor returned no observations")
+            raise RuntimeError("environment returned no observations")
         manifest = self.folder / "manifest.json"
         if manifest.exists():
             check_rows(rows, split, read(manifest))
-        return rows, {**program.metadata, **timing}
+        return rows, {**program.metadata, **timing, **artifact.metadata}
 
     def assess(self, rows, reference):
         return self.objective.score(rows, reference)
@@ -146,7 +189,7 @@ def run_experiment(exp, spec: ExperimentSpec, sources, search=None):
     archive.save_reference(baseline)
     if search is not None:
         # The optimizer receives development feedback only. It never runs validation.
-        winner = search(exp, spec, sources["initial"])
+        winner = search.run(exp, spec, sources["initial"])
         sources["winner"] = winner["source"]
         (root / ("frozen" + exp.algorithm.suffix)).write_text(winner["source"], encoding="utf8")
         records["winner"] = {"development": winner.get("raw_observations", winner["observations"])}

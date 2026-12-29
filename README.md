@@ -192,7 +192,7 @@ $env:TEST_ADRS = '1'
 run.py / run.cmd                解析命令行，启动实验或离线重评
 openevolve/                     内置 ADRS 进化引擎，含种群管理、采样与工作进程
 tasks/                          算法任务：接口、parser、提示词、种子、限制
-environments/                   运行环境定义（ns3、alibaba_qp，后续可接真实网络）
+environments/                   运行环境定义（ns3、alibaba_qp，或 kind: real_network）
 presets/                        CLI 默认实验模板
 experiments/                    YAML 实验配置
 network_rsi/
@@ -200,6 +200,7 @@ network_rsi/
   algorithms/                   算法解析、种子、源码检查与 C++ 编译
   scenarios/                    双路径、MoE、Incast、拓扑和场景文件
   executors/                    原生 ns-3、Alibaba QP 与 QEMU 运行环境
+  builders.py                   源码 Program → Artifact 的编译/转换
   evaluation/                   评分函数和历史观测重评
   evolution/                    ADRS 搜索、模型配置、回调和历史反馈
 ns3/                            C++ 场景、策略接口和示例程序
@@ -210,6 +211,8 @@ runs/                           运行记录，Git 忽略
 ```
 
 一次实验的入口是 `ExperimentSpec`（[core/specs.py](network_rsi/core/specs.py)），由 `parse_experiment()` 从 YAML 生成；[core/catalog.py](network_rsi/core/catalog.py) 负责把任务名解析到算法解析器、场景和运行环境；[core/runner.py](network_rsi/core/runner.py) 的 `ExperimentRunner` 控制 baseline、候选、阶段和冻结 winner；[core/experiment.py](network_rsi/core/experiment.py) 负责单次执行与生命周期；[core/archive.py](network_rsi/core/archive.py) 统一写入运行归档；评分在 [evaluation/objectives.py](network_rsi/evaluation/objectives.py)。[core/registry.py](network_rsi/core/registry.py) 只是保留旧 import 位置的薄门面。
+
+候选源码经 `Algorithm.parse` 变成 `Program`，再由 [builders.py](network_rsi/builders.py) 的 `Builder` 变成可执行的 `Artifact`。`Environment` 使用 `deploy → collect → rollback(失败时) → teardown` 生命周期；搜索器实现 [core/search.py](network_rsi/core/search.py) 的 `SearchEngine` 协议。真实网络环境实现 [executors/real_network.py](network_rsi/executors/real_network.py) 的 `RealNetworkDriver` 并在 `environments/*.yaml` 中配置。实验 YAML 的 `promotion` 阶段可以声明 shadow/canary 环境、`split` 和 `min_score`；Runner 会按顺序复测基线与 winner，低于门槛即触发 `rollback`，阶段记录写入 `promotion.json`。
 
 ### 双路径公式搜索
 

@@ -1,0 +1,70 @@
+"""Program -> Artifact builders.
+
+Builders own compile-time concerns.  Environments only deploy and run an
+already-built artifact, so a real-network adapter can be added without knowing
+how controllers or formulas are compiled.
+"""
+
+import time
+from hashlib import sha256
+
+from network_rsi.algorithms import whole_policy as cc
+from network_rsi.core.experiment import Artifact, Builder, InvalidCandidate, Program
+
+
+def _build_time(started):
+    return time.monotonic() - started
+
+
+def _binary(payload: bytes, program: Program, started) -> Artifact:
+    return Artifact(
+        payload,
+        sha256(payload).hexdigest(),
+        {**program.metadata, "build_seconds": _build_time(started)},
+    )
+
+
+def identity(program: Program) -> Artifact:
+    """Interpreted or pre-parsed candidates need no compilation step."""
+
+    return Artifact(program.payload, program.fingerprint, dict(program.metadata))
+
+
+def moe_controller(program: Program) -> Artifact:
+    started = time.monotonic()
+    try:
+        binary = cc.compile_policy(program.payload)
+    except cc.Rejected as exc:
+        raise InvalidCandidate(str(exc)) from exc
+    return _binary(binary, program, started)
+
+
+def runtime_router(program: Program) -> Artifact:
+    from network_rsi.executors.runtime_lb import Router
+
+    started = time.monotonic()
+    try:
+        binary = cc.compile_policy(program.payload, routing=True)
+    except cc.Rejected as exc:
+        raise InvalidCandidate(str(exc)) from exc
+    return _binary(Router(binary), program, started)
+
+
+def rdma_controller(program: Program) -> Artifact:
+    started = time.monotonic()
+    try:
+        binary = cc.compile_policy(program.payload, rdma=True)
+    except cc.Rejected as exc:
+        raise InvalidCandidate(str(exc)) from exc
+    return _binary(binary, program, started)
+
+
+BUILDERS = {
+    "identity": Builder(identity),
+    "moe_controller": Builder(moe_controller),
+    "runtime_router": Builder(runtime_router),
+    "rdma_controller": Builder(rdma_controller),
+}
+
+
+__all__ = ["BUILDERS"]

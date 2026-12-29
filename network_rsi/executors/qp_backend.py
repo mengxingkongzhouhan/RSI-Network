@@ -100,16 +100,19 @@ def incast_case(path, base, output):
     )
 
 
-def run_policy(source, paths, output):
+def run_policy(controller, paths, output):
     import subprocess
 
-    from network_rsi.algorithms import whole_policy as cc
-
     start = time.monotonic()
-    try:
-        controller = cc.compile_policy(source, rdma=True)
-    except cc.Rejected as exc:
-        raise InvalidCandidate(str(exc)) from exc
+    if isinstance(controller, str):
+        from network_rsi.algorithms import whole_policy as cc
+
+        try:
+            controller = cc.compile_policy(controller, rdma=True)
+        except cc.Rejected as exc:
+            raise InvalidCandidate(str(exc)) from exc
+    if not isinstance(controller, bytes):
+        raise TypeError("RDMA environment expects a compiled controller artifact")
     base = image(controller)
     try:
         with ThreadPoolExecutor(max_workers=3) as pool:

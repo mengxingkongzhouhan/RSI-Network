@@ -157,19 +157,24 @@ class ExperimentTests(unittest.TestCase):
 
     def test_search_does_not_touch_validation_before_freeze(self):
         self.enterContext(patch.dict(os.environ, RSI_RUN=str(self.folder)))
+        owner = self
 
-        def search(exp, spec, initial):
-            self.assertEqual(initial, self.candidate)
-            development(exp, initial, lambda _: "duplicate")
-            self.assertEqual(self.calls, [("development", 0.5), ("development", 0.25)])
-            self.assertFalse((exp.folder / "frozen.py").exists())
-            return read(next((exp.folder / "trials").glob("*.json")))
+        class Search:
+            def validate(self, spec):
+                pass
+
+            def run(self, exp, spec, initial):
+                owner.assertEqual(initial, owner.candidate)
+                development(exp, initial, lambda _: "duplicate")
+                owner.assertEqual(owner.calls, [("development", 0.5), ("development", 0.25)])
+                owner.assertFalse((exp.folder / "frozen.py").exists())
+                return read(next((exp.folder / "trials").glob("*.json")))
 
         results = run_experiment(
             self.exp,
             replace(self.spec, mode="evolve"),
             dict(initial=self.candidate, baseline=self.base),
-            search,
+            Search(),
         )
         self.assertEqual((self.folder / "frozen.py").read_text(), self.candidate)
         self.assertEqual(self.calls[-2:], [("validation", 0.5), ("validation", 0.25)])

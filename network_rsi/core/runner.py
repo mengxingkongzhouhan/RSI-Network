@@ -6,6 +6,7 @@ from pathlib import Path
 
 from network_rsi.core.archive import RunArchive
 from network_rsi.core.catalog import CATALOG, Catalog
+from network_rsi.core.deployment import deployment
 from network_rsi.core.experiment import run_experiment
 from network_rsi.core.paths import ROOT
 from network_rsi.core.specs import ExperimentSpec, experiment_to_dict
@@ -44,6 +45,8 @@ class ExperimentRunner:
     def run(self, spec: ExperimentSpec, *, live=False, key=None) -> tuple[Path, dict]:
         if live and spec.mode != "evolve":
             raise ValueError("only evolve mode supports --live")
+        if spec.promotion and spec.mode != "evolve":
+            raise ValueError("promotion stages require evolve mode")
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         label = ("deepseek" if live else "offline") if spec.mode == "evolve" else spec.mode
         folder = self.root / "runs" / f"{stamp}-{label}-{spec.task}"
@@ -63,7 +66,78 @@ class ExperimentRunner:
         record = run_experiment(exp, spec, sources, search)
         results = rescore(record)
         archive.save_scores(results)
+        if spec.promotion:
+            self._promote(spec, exp, folder, sources)
         return folder, results
+
+    def _promote(self, spec: ExperimentSpec, exp, folder: Path, sources) -> None:
+        """Validate the frozen winner through explicit shadow/canary stages.
+
+        Each stage compares the candidate against the same baseline on the
+        target environment.  A failed measurement or a score below
+        ``min_score`` rolls the deployment back before moving on.
+        """
+
+        winner = folder / ("frozen" + exp.algorithm.suffix)
+        if not winner.is_file():
+            raise RuntimeError("promotion requires a frozen winner")
+        candidate = exp.builder.build(exp.algorithm.parse(winner.read_text(encoding="utf8")))
+        baseline_source = sources.get("baseline") or sources["initial"]
+        baseline = exp.builder.build(exp.algorithm.parse(baseline_source))
+        archive = RunArchive(folder)
+        outcomes = []
+        for stage in spec.promotion:
+            environment = self.catalog.environment(stage.environment, spec.task)
+            if (
+                environment.scenario_format != exp.scenario.format
+                or environment.observation_format != exp.objective.observation_format
+            ):
+                raise ValueError(
+                    f"promotion environment {stage.environment} is incompatible with {spec.task}"
+                )
+            cases = exp.scenario.cases(folder, stage.split)
+            target = folder / "promotion" / stage.name
+            entry = dict(
+                name=stage.name,
+                environment=stage.environment,
+                split=stage.split,
+                min_score=stage.min_score,
+            )
+            outcomes.append(entry)
+            try:
+                with deployment(
+                    environment,
+                    baseline.payload,
+                    cases,
+                    target / "baseline",
+                    stage=stage.name + "-baseline",
+                ) as active:
+                    baseline_rows, baseline_timing = environment.collect(active)
+                with deployment(
+                    environment,
+                    candidate.payload,
+                    cases,
+                    target / "candidate",
+                    stage=stage.name,
+                ) as active:
+                    rows, timing = environment.collect(active)
+                    metrics = exp.objective.score(rows, baseline_rows)["metrics"]
+                    entry.update(
+                        score=metrics["combined_score"],
+                        metrics=metrics,
+                        timing={**baseline_timing, **timing},
+                    )
+                    if metrics["combined_score"] < stage.min_score:
+                        raise RuntimeError(
+                            f"promotion stage {stage.name}: score "
+                            f"{metrics['combined_score']:.4f} < {stage.min_score}"
+                        )
+            except Exception as exc:
+                entry["error"] = str(exc)[:800]
+                archive.write("promotion.json", outcomes)
+                raise
+            entry["passed"] = True
+            archive.write("promotion.json", outcomes)
 
 
 __all__ = ["ExperimentRunner"]

@@ -1,6 +1,7 @@
 id: cc.rdma.policy.v1
 suffix: .cpp
 parser: controller
+builder: rdma_controller
 
 evolution:
   kind: whole

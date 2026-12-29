@@ -3,6 +3,7 @@
 from dataclasses import replace
 from functools import partial
 
+from network_rsi import builders as builder_registry
 from network_rsi import executors, scenarios as scenario_defs
 from network_rsi.algorithms import formats
 from network_rsi.core.experiment import (
@@ -84,6 +85,10 @@ class Catalog:
             task.id: Algorithm(task.id, task.suffix, formats.PARSERS[task.parser])
             for task in self.tasks.values()
         }
+        self.builders = {
+            task.id: builder_registry.BUILDERS[task.builder]
+            for task in self.tasks.values()
+        }
         self.scenarios = {s.format: s for s in (scenario_defs.MOE, scenario_defs.ROUTES,
                                                 scenario_defs.INCAST)}
         self.seeds = {}
@@ -106,6 +111,11 @@ class Catalog:
             for adapter in backend:
                 for interface in adapter.interfaces:
                     self.adapters[environment, interface] = adapter
+        for environment_spec in self.environment_specs.values():
+            if environment_spec.kind == "real_network":
+                from network_rsi.executors.real_network import build_environments
+
+                self.adapters.update(build_environments(environment_spec))
 
     def source(self, value, task, base):
         if value in self.seeds:
@@ -152,6 +162,7 @@ class Catalog:
             self.scenario(spec.scenario),
             self.environment(spec.environment, spec.task),
             self.objective(spec.evaluation),
+            self.builders[spec.task],
         )
 
 

@@ -1,6 +1,7 @@
 id: lb.global.v1
 suffix: .cpp
 parser: controller
+builder: runtime_router
 
 evolution:
   kind: whole

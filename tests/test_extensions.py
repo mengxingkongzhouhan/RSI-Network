@@ -1,0 +1,186 @@
+"""Lifecycle, Builder and staged-promotion contracts for pluggable environments."""
+
+from dataclasses import dataclass, field
+from pathlib import Path
+import tempfile
+import unittest
+
+from network_rsi import builders
+from network_rsi.core import (
+    Algorithm,
+    Artifact,
+    Builder,
+    Environment,
+    Experiment,
+    Objective,
+    Program,
+    Scenario,
+)
+from network_rsi.core.catalog import Catalog
+from network_rsi.core.deployment import deployment
+from network_rsi.core.runner import ExperimentRunner
+from network_rsi.core.search import SearchEngine
+from network_rsi.core.specs import (
+    EvaluationSpec,
+    ExperimentSpec,
+    PromotionStage,
+    ScenarioSpec,
+    SearchSpec,
+    load_preset,
+    parse_experiment,
+)
+from network_rsi.executors.real_network import RealNetworkEnvironment
+
+
+class FakeDriver:
+    def __init__(self):
+        self.log = []
+
+    def check(self):
+        self.log.append(("check",))
+
+    def deploy(self, artifact, cases, target, options, stage):
+        self.log.append(("deploy", stage, artifact))
+        return dict(artifact=artifact, stage=stage)
+
+    def collect(self, handle, cases, target):
+        self.log.append(("collect", handle["stage"]))
+        better = handle["artifact"] == "winner"
+        rows = [
+            dict(name=case, seed=1, packets=1, payload_bytes=1, flows=1,
+                 mean_ns=1.0 if better else 2.0)
+            for case in cases
+        ]
+        return rows, {"simulation_seconds": 0.0}
+
+    def rollback(self, handle):
+        self.log.append(("rollback", handle["stage"]))
+
+    def teardown(self, handle):
+        self.log.append(("teardown", handle["stage"]))
+
+
+class ExtensionTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def environment(self, driver):
+        return RealNetworkEnvironment(
+            frozenset({"cc.global.v1"}),
+            "moe_ep128",
+            "batch_times",
+            driver.check,
+            lambda *args: None,
+            driver,
+            {},
+        )
+
+    def test_lifecycle_tears_down_and_rolls_back_failure(self):
+        driver = FakeDriver()
+        env = self.environment(driver)
+        with deployment(env, "winner", ["case"], self.root / "ok", stage="shadow") as active:
+            rows, _ = env.collect(active)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(
+            driver.log,
+            [("deploy", "shadow", "winner"), ("collect", "shadow"), ("teardown", "shadow")],
+        )
+        driver.log.clear()
+        with self.assertRaises(RuntimeError):
+            with deployment(env, "winner", ["case"], self.root / "bad", stage="canary"):
+                raise RuntimeError("gate failed")
+        self.assertEqual(
+            driver.log,
+            [("deploy", "canary", "winner"), ("rollback", "canary"), ("teardown", "canary")],
+        )
+
+    def test_identity_and_controller_builder(self):
+        program = Program("struct Policy { void decide(); };", "fp", {"ast_nodes": 3})
+        artifact = builders.identity(program)
+        self.assertEqual(artifact.payload, program.payload)
+        self.assertEqual(artifact.digest, "fp")
+        with self.subTest("build"):
+            from unittest.mock import patch
+
+            from network_rsi.algorithms import whole_policy as cc
+
+            with patch.object(cc, "compile_policy", return_value=b"ELF"):
+                built = builders.moe_controller(program)
+            self.assertEqual(built.payload, b"ELF")
+            self.assertEqual(len(built.digest), 64)
+            self.assertIn("build_seconds", built.metadata)
+
+    def test_search_engine_protocol(self):
+        from network_rsi.evolution.search import build_search
+
+        config, base = load_preset("default", iterations=1)
+        spec = parse_experiment(config, base)
+        engine = build_search(spec, False, None)
+        self.assertIsInstance(engine, SearchEngine)
+        self.assertEqual(engine.name, "adrs")
+
+    def test_promotion_stages_gate_and_rollback(self):
+        driver = FakeDriver()
+        env = self.environment(driver)
+
+        class FakeCatalog:
+            def environment(self, name, task):
+                return env
+
+        algorithm = Algorithm("cc.global.v1", ".cpp", lambda source: Program(source, source))
+        builder = Builder(lambda program: Artifact(program.payload, program.payload))
+        scenario = Scenario("moe_ep128", lambda *args: None, lambda folder, split: ["c1"])
+        objective = Objective(
+            "batch_times",
+            lambda rows, baseline: {
+                "metrics": {"combined_score": baseline[0]["mean_ns"] / rows[0]["mean_ns"]},
+                "observations": rows,
+            },
+        )
+        exp = Experiment(self.root, algorithm, scenario, env, objective, builder)
+        (self.root / "frozen.cpp").write_text("winner")
+        spec = ExperimentSpec(
+            task="cc.global.v1",
+            mode="evolve",
+            scenario=ScenarioSpec("moe_ep128", self.root / "moe.json"),
+            environment="lab",
+            evaluation=EvaluationSpec("batch_latency"),
+            search=SearchSpec(),
+            initial="seed",
+            promotion=(PromotionStage("shadow", "lab", min_score=1.5),),
+        )
+        runner = ExperimentRunner(FakeCatalog(), self.root)
+        runner._promote(spec, exp, self.root, {"initial": "seed"})
+        self.assertEqual(
+            driver.log,
+            [
+                ("deploy", "shadow-baseline", "seed"),
+                ("collect", "shadow-baseline"),
+                ("teardown", "shadow-baseline"),
+                ("deploy", "shadow", "winner"),
+                ("collect", "shadow"),
+                ("teardown", "shadow"),
+            ],
+        )
+        self.assertEqual(
+            (self.root / "promotion.json").exists(),
+            True,
+        )
+        driver.log.clear()
+        spec = ExperimentSpec(
+            task="cc.global.v1",
+            mode="evolve",
+            scenario=ScenarioSpec("moe_ep128", self.root / "moe.json"),
+            environment="lab",
+            evaluation=EvaluationSpec("batch_latency"),
+            search=SearchSpec(),
+            initial="seed",
+            promotion=(PromotionStage("canary", "lab", min_score=3.0),),
+        )
+        with self.assertRaisesRegex(RuntimeError, "below|score"):
+            runner._promote(spec, exp, self.root, {"initial": "seed"})
+        self.assertIn(("rollback", "canary"), driver.log)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -3,6 +3,7 @@
 __all__ = [
     "HERE",
     "ENGINES",
+    "AdrsSearch",
     "configure",
     "worker_context",
     "global_migrations",

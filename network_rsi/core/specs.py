@@ -113,6 +113,7 @@ class TaskSpec:
     id: str
     suffix: str
     parser: str
+    builder: str
     seeds: dict[str, SeedSpec]
     evolution: EvolutionSpec | None = None
 
@@ -147,6 +148,14 @@ class EnvironmentSpec:
 
 
 @dataclass(frozen=True)
+class PromotionStage:
+    name: str
+    environment: str
+    split: str = "validation"
+    min_score: float = 1.0
+
+
+@dataclass(frozen=True)
 class ExperimentSpec:
     task: str
     mode: str
@@ -158,6 +167,7 @@ class ExperimentSpec:
     baseline: str | None = None
     candidates: dict[str, str] = field(default_factory=dict)
     base: Path = ROOT
+    promotion: tuple[PromotionStage, ...] = ()
 
 
 def _require_mapping(value, what):
@@ -246,7 +256,7 @@ def parse_experiment(config: dict, base: Path) -> ExperimentSpec:
         config,
         "experiment",
         ("task", "mode", "algorithm", "scenario", "environment", "evaluation"),
-        ("evolution", "evaluation_weights"),
+        ("evolution", "evaluation_weights", "promotion"),
     )
     mode = config["mode"]
     if mode not in ("run", "compare", "evolve"):
@@ -259,6 +269,30 @@ def parse_experiment(config: dict, base: Path) -> ExperimentSpec:
     environment = config["environment"]
     if not isinstance(environment, str) or not environment:
         raise ValueError("environment must be a nonempty string")
+    stages = []
+    for item in config.get("promotion") or []:
+        _check_fields(item, "promotion stage", ("name", "environment"), ("split", "min_score"))
+        if not isinstance(item["name"], str) or not item["name"]:
+            raise ValueError("promotion stage name must be a nonempty string")
+        if not isinstance(item["environment"], str) or not item["environment"]:
+            raise ValueError("promotion stage environment must be a nonempty string")
+        split = item.get("split", "validation")
+        if split not in ("development", "validation"):
+            raise ValueError("promotion stage split must be development or validation")
+        score = item.get("min_score", 1.0)
+        if type(score) not in (int, float) or score <= 0:
+            raise ValueError("promotion stage min_score must be positive")
+        stages.append(
+            PromotionStage(
+                name=item["name"],
+                environment=item["environment"],
+                split=split,
+                min_score=float(score),
+            )
+        )
+    names = [stage.name for stage in stages]
+    if len(set(names)) != len(names):
+        raise ValueError("promotion stage names must be unique")
     return ExperimentSpec(
         task=config["task"],
         mode=mode,
@@ -270,6 +304,7 @@ def parse_experiment(config: dict, base: Path) -> ExperimentSpec:
         baseline=algorithm.get("baseline"),
         candidates=dict(candidates),
         base=base,
+        promotion=tuple(stages),
     )
 
 
@@ -294,7 +329,7 @@ def load_preset(alias: str, *, iterations: int | None = None, three_islands: boo
 
 def _task_from_yaml(path: Path) -> TaskSpec:
     raw = _require_mapping(yaml.safe_load(path.read_text(encoding="utf-8-sig")), path.name)
-    _check_fields(raw, path.name, ("id", "suffix", "parser"), ("seeds", "evolution"))
+    _check_fields(raw, path.name, ("id", "suffix", "parser", "builder"), ("seeds", "evolution"))
     task_id = raw.get("id")
     if not isinstance(task_id, str) or not task_id or task_id != path.stem:
         raise ValueError(f"{path.name}: id must match the file name")
@@ -341,8 +376,8 @@ def _task_from_yaml(path: Path) -> TaskSpec:
             shared_budget=bool(item.get("shared_budget", False)),
             resume_env=item.get("resume_env"),
         )
-    return TaskSpec(id=task_id, suffix=raw["suffix"], parser=raw["parser"], seeds=seeds,
-                    evolution=profile)
+    return TaskSpec(id=task_id, suffix=raw["suffix"], parser=raw["parser"],
+                    builder=raw["builder"], seeds=seeds, evolution=profile)
 
 
 @lru_cache(maxsize=1)
@@ -399,6 +434,15 @@ def experiment_to_dict(spec: ExperimentSpec) -> dict:
         "baseline": spec.baseline,
         "candidates": dict(spec.candidates),
         "base": str(spec.base),
+        "promotion": [
+            {
+                "name": stage.name,
+                "environment": stage.environment,
+                "split": stage.split,
+                "min_score": stage.min_score,
+            }
+            for stage in spec.promotion
+        ],
     }
 
 
@@ -424,6 +468,7 @@ def experiment_from_dict(data: dict) -> ExperimentSpec:
         baseline=data.get("baseline"),
         candidates=dict(data.get("candidates") or {}),
         base=Path(data.get("base", ROOT)),
+        promotion=tuple(PromotionStage(**stage) for stage in data.get("promotion", [])),
     )
 
 
@@ -433,6 +478,7 @@ __all__ = [
     "EvolutionSpec",
     "ExperimentSpec",
     "PRESET_DIR",
+    "PromotionStage",
     "ScenarioSpec",
     "SearchSpec",
     "SeedSpec",

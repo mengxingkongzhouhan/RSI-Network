@@ -7,6 +7,7 @@ from pathlib import Path
 
 from network_rsi import algorithms, evaluation, executors
 from network_rsi.algorithms import policy
+from network_rsi.builders import BUILDERS
 from network_rsi.core import Experiment
 from network_rsi.core.paths import PACKAGE as HERE
 from network_rsi.core.paths import SCENARIO_DIR
@@ -50,6 +51,7 @@ def evaluate(program_path):
         workload,
         backend,
         evaluation.OBJECTIVES["routing_quality"],
+        BUILDERS["identity"],
     )
     return development(
         exp,

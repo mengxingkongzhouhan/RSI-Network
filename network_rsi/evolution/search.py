@@ -214,21 +214,19 @@ def adrs(exp, spec: ExperimentSpec, initial, *, live, key):
     return winner
 
 
-ENGINES = {"adrs": adrs}
+class AdrsSearch:
+    name = "adrs"
 
+    def __init__(self, *, live: bool, key):
+        self.live = live
+        self.key = key
 
-def build_search(spec: ExperimentSpec, live, key):
-    from functools import partial
-
-    opts = spec.search
-    engine = opts.engine
-    if engine not in ENGINES:
-        raise ValueError(f"Unknown search engine: {engine}")
-    if engine == "adrs":
+    def validate(self, spec: ExperimentSpec) -> None:
+        opts = spec.search
         profile = get_task(spec.task).evolution
         if profile is None:
             raise ValueError(f"{spec.task} has no evolution profile")
-        if not live and profile.offline_generator() is None:
+        if not self.live and profile.offline_generator() is None:
             raise ValueError(
                 f"{spec.task} has no offline candidates; use --live or --mode run"
             )
@@ -240,6 +238,20 @@ def build_search(spec: ExperimentSpec, live, key):
             raise ValueError(
                 "diff_based_evolution must be boolean and requires a full C++ policy"
             )
-        if not 1 <= opts.iterations <= (100 if live else 3):
+        if not 1 <= opts.iterations <= (100 if self.live else 3):
             raise ValueError("iterations must be in [1,100] live or [1,3] offline")
-    return partial(ENGINES[engine], live=live, key=key)
+
+    def run(self, exp, spec: ExperimentSpec, initial: str) -> dict:
+        return adrs(exp, spec, initial, live=self.live, key=self.key)
+
+
+ENGINES = {"adrs": AdrsSearch}
+
+
+def build_search(spec: ExperimentSpec, live, key):
+    engine = spec.search.engine
+    if engine not in ENGINES:
+        raise ValueError(f"Unknown search engine: {engine}")
+    search = ENGINES[engine](live=live, key=key)
+    search.validate(spec)
+    return search
