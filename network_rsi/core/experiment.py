@@ -6,6 +6,8 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Callable
 
+from network_rsi.core.specs import ExperimentSpec, experiment_to_dict
+
 SPLITS = ("development", "validation")
 
 
@@ -51,7 +53,7 @@ class Scenario:
 
 
 @dataclass(frozen=True)
-class Executor:
+class Environment:
     interfaces: frozenset
     scenario_format: str
     observation_format: str
@@ -70,23 +72,23 @@ class Experiment:
     folder: Path
     algorithm: Algorithm
     scenario: Scenario
-    executor: Executor
+    environment: Environment
     objective: Objective
 
     def __post_init__(self):
-        if self.algorithm.interface not in self.executor.interfaces:
+        if self.algorithm.interface not in self.environment.interfaces:
             raise ValueError(f"Unsupported algorithm interface: {self.algorithm.interface}")
-        if self.scenario.format != self.executor.scenario_format:
+        if self.scenario.format != self.environment.scenario_format:
             raise ValueError(f"Incompatible workload: {self.scenario.format}")
-        if self.executor.observation_format != self.objective.observation_format:
-            raise ValueError(f"Incompatible observations: {self.executor.observation_format}")
+        if self.environment.observation_format != self.objective.observation_format:
+            raise ValueError(f"Incompatible observations: {self.environment.observation_format}")
 
     def execute(self, program, split, label):
         if split not in SPLITS:
             raise ValueError("unknown split")
         cases = self.scenario.cases(self.folder, split)
         target = self.folder / "sim" / label / split
-        rows, timing = self.executor.run(program.payload, cases, target)
+        rows, timing = self.environment.run(program.payload, cases, target)
         if not rows:
             raise RuntimeError("executor returned no observations")
         manifest = self.folder / "manifest.json"
@@ -109,14 +111,17 @@ def check_rows(rows, split, manifest):
         raise ValueError(f"incomplete or mismatched {split} observations")
 
 
-def run_experiment(exp, plan, sources, search=None):
+def run_experiment(exp, spec: ExperimentSpec, sources, search=None):
     """Run fixed candidates or freeze a development winner before validation."""
+    from network_rsi.core.archive import RunArchive
+
     sources = dict(sources)
     root = exp.folder
-    exp.executor.check()
-    manifest = exp.scenario.prepare(Path(plan["scenario"]), root)
-    save(root / "experiment.json", plan)
-    save(root / "manifest.json", manifest)
+    archive = RunArchive(root)
+    exp.environment.check()
+    manifest = exp.scenario.prepare(spec.scenario.path, root)
+    archive.save_experiment(experiment_to_dict(spec))
+    archive.save_manifest(manifest)
     for label, source in sources.items():
         (root / (label + exp.algorithm.suffix)).write_text(source, encoding="utf8")
     records = {}
@@ -135,13 +140,13 @@ def run_experiment(exp, plan, sources, search=None):
         records.setdefault(label, {})[split] = rows
         return rows
 
-    reference = "initial" if plan["mode"] == "run" else "baseline"
+    reference = "initial" if spec.mode == "run" else "baseline"
     baseline = collect(reference, "development")
     exp.assess(baseline, baseline)
-    save(root / "reference.json", baseline)
+    archive.save_reference(baseline)
     if search is not None:
         # The optimizer receives development feedback only. It never runs validation.
-        winner = search(exp, plan, sources["initial"])
+        winner = search(exp, spec, sources["initial"])
         sources["winner"] = winner["source"]
         (root / ("frozen" + exp.algorithm.suffix)).write_text(winner["source"], encoding="utf8")
         records["winner"] = {"development": winner.get("raw_observations", winner["observations"])}
@@ -150,15 +155,16 @@ def run_experiment(exp, plan, sources, search=None):
         for label in sources:
             if split not in records.get(label, {}):
                 collect(label, split)
-    archive = dict(
+    record = dict(
         version=1,
         reference=reference,
-        objective=plan["evaluation"],
-        observation_format=exp.executor.observation_format,
+        objective=spec.evaluation.objective,
+        observation_format=exp.environment.observation_format,
         manifest=manifest,
         programs={k: digest(v) for k, v in sources.items()},
+        evaluation_weights=spec.evaluation.weights,
         observations=records,
         timings=timings,
     )
-    save(root / "observations.json", archive)
-    return archive
+    archive.save_observations(record)
+    return record

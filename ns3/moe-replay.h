@@ -1,7 +1,7 @@
 // One synthetic MoE layer. The trace specifies dispatch, not a predicted
 // completion time. Each expert releases its reverse flows after computation.
 #pragma once
-#include "moe-iacc.h"
+#include "moe-control.h"
 #include "moe-routing.h"
 #include <array>
 #include <fstream>
@@ -114,11 +114,11 @@ class Replay {
     }
 
 public:
-    Replay(unsigned delayNs, iacc::Config cfg, bool external, bool lb) : net(NanoSeconds(delayNs)) {
+    Replay(unsigned delayNs, bool external, bool lb) : net(NanoSeconds(delayNs)) {
         if (lb) routing=std::make_unique<Routing>(delayNs);
-        if (cfg.enabled)
-            control = std::make_unique<Control>(net, freeAt, delayNs, cfg,
-                [this](unsigned b,unsigned phase,const Flow& f,Ptr<Packet> p){ emit(b,phase,f,p); },external);
+        if (external)
+            control = std::make_unique<Control>(net, freeAt, delayNs,
+                [this](unsigned b,unsigned phase,const Flow& f,Ptr<Packet> p){ emit(b,phase,f,p); });
     }
 
     int run(std::istream& in, unsigned count) {
@@ -185,29 +185,18 @@ public:
 inline int replay() {
     std::ifstream input("moe.dat");
     unsigned count, delay;
-    iacc::Config cfg{};
     bool external=false, lb=false;
     if (!(input >> count)) return 2;
     if (!count) {
-        // Optional numeric prefix: fixed point x1000, times in nanoseconds.
-        unsigned a,b,r,e,g,t;
-        if (!(input >> a)) return 2;
-        if (!a) {
-            if (!(input >> count)) return 2;
-            lb=!count; // 0 0 0 precedes a fixed IACC config and the trace
-            external=!lb;
-            cfg.enabled=true;
-            if (lb && !(input>>a)) return 2;
-        }
-        if (!external) {
-            if (!(input >> b >> r >> e >> g >> t >> count) ||
-                a < 1000 || a > 32000 || b < 1000 || b > 32000 || r < 10 || r > 1000 ||
-                e < 100 || e > 1000 || g > 100000 || t < 200 || t > 100000) return 2;
-            cfg = {true,a/1000.,b/1000.,r/1000.,e/1000.,g*1e-9,t*1e-9};
-        }
+        // Prefix 0 0 selects a controller, 0 0 0 selects a router.
+        unsigned marker;
+        if (!(input >> marker >> count) || marker != 0) return 2;
+        lb = !count;
+        external = !lb;
+        if (lb && !(input >> count)) return 2;
     }
     if (!(input >> delay) || !count || count > 128 || delay > 1000000) return 2;
     Time::SetResolution(Time::PS);
-    return Replay(delay,cfg,external,lb).run(input, count);
+    return Replay(delay,external,lb).run(input, count);
 }
 } // namespace moe

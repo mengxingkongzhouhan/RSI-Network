@@ -6,9 +6,11 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from network_rsi import evaluator, feedback, policy
+from network_rsi.algorithms import policy
+from network_rsi.evolution import feedback
+from network_rsi.evolution.offline import example
+from network_rsi.executors import two_path as evaluator
 from network_rsi.core.paths import ALGORITHM_DIR, PACKAGE
-from network_rsi.offline import example
 
 
 BASE = (ALGORITHM_DIR / "initial_program.py").read_text(encoding="utf8")
@@ -72,12 +74,13 @@ class FeedbackTests(unittest.TestCase):
         self.assertEqual(self.submit(example(1))["valid"], 1)
         self.assertEqual(feedback.latest_feedback(), "")
 
-    @unittest.skipUnless(os.getenv("TEST_ADRS") == "1", "requires ADRS Python environment")
+    @unittest.skipUnless(os.getenv("TEST_ADRS") == "1", "requires engine dependencies")
     def test_next_request_receives_reason_without_extra_calls(self):
-        import run  # sets up the same ADRS import path as the launcher
+        import run
         from openevolve.llm import ensemble
         from openevolve.llm.openai import OpenAILLM
 
+        self.assertEqual(Path(ensemble.__file__).resolve(), PACKAGE.parent / "openevolve/llm/ensemble.py")
         self.enterContext(patch.object(ensemble, "OpenAILLM"))
         generate = self.enterContext(patch.object(OpenAILLM, "generate_with_context",
                                                   side_effect=[BASE, BASE, "", BASE, "x"*4097, BASE]))

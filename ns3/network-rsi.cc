@@ -3,7 +3,6 @@
 #include "ns3/core-module.h"
 #include "ns3/network-module.h"
 #include "ns3/point-to-point-module.h"
-#include "iacc-scenario.h"
 #include "l0-l1.h"
 #include "moe-replay.h"
 
@@ -82,8 +81,6 @@ int main(int argc, char** argv) {
     }
     if (argc == 2 && std::string(argv[1]) == "-1")
         return fabric::Probe().run();
-    if (argc > 1 && std::string(argv[1]) == "0")
-        return iacc::Experiment().run(argc, argv);
     if (argc != 12) {
         std::cerr << "usage: network-rsi capA capB delayA_us delayB_us bgA bgB offered flows queue_pkts seed weightA\n";
         return 2;

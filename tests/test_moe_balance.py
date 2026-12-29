@@ -2,8 +2,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from network_rsi import algorithms, moe, moe_balance, registry
+from network_rsi import algorithms
+from network_rsi.core import registry
+from network_rsi.executors import moe_balance
+from network_rsi.scenarios import moe
 from network_rsi.core import InvalidCandidate, read
+from network_rsi.core.paths import ALGORITHM_DIR
 
 
 class FabricBalanceTests(unittest.TestCase):
@@ -17,7 +21,7 @@ class FabricBalanceTests(unittest.TestCase):
         self.src = registry.source("trace_random", "lb.ep128.v1", self.root)
 
     def route(self, formula):
-        return algorithms.FABRIC_BALANCE.parse(
+        return registry.ALGORITHMS["lb.ep128.v1"].parse(
             self.src.replace("return 1.0", "return " + formula)
         ).payload
 
@@ -58,8 +62,8 @@ class FabricBalanceTests(unittest.TestCase):
 
     def test_old_weight_can_run_and_invalid_probability_is_rejected(self):
         rows = list(moe.read_csv(self.path / "flows.csv", moe.FLOWS))
-        src = (Path(__file__).resolve().parents[1] / "experiments/reference/balance.py").read_text()
-        tree = algorithms.FABRIC_BALANCE.parse(src).payload
+        src = (ALGORITHM_DIR / "balance.py").read_text()
+        tree = registry.ALGORITHMS["lb.ep128.v1"].parse(src).payload
         first = list(moe_balance.place(tree, self.case, rows)[0])
         self.assertEqual(first, list(moe_balance.place(tree, self.case, rows)[0]))
         self.assertNotEqual(first, rows)

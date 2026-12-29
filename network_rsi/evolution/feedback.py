@@ -9,16 +9,16 @@ from network_rsi.evolution.trials import record, trials_dir
 
 def latest_feedback():
     folder = trials_dir()
-    if folder and os.getenv("RSI_TASK") in ("moe", "whole", "fabric"):
+    if folder and os.getenv("RSI_TASK") in ("whole", "fabric"):
         history = []
         for p in sorted(folder.glob("*.json"))[-12:]:
             t = json.loads(p.read_text(encoding="utf8"))
             if "rejection" in t:
                 history.append("Rejected: " + t["rejection"][:600])
             else:
-                params = list(t["parameters"].values()) if "parameters" in t else t["candidate"]
+                candidate = t["candidate"]
                 values = [round(r["mean_ns"]/1000, 4) for r in t["observations"]]
-                history.append(f"{params} -> {values} us, score {t['metrics']['combined_score']:.6f}")
+                history.append(f"{candidate} -> {values} us, score {t['metrics']['combined_score']:.6f}")
                 if "queue_ratio" in t["metrics"]:
                     for row in t["observations"]:
                         r = row["rdma"]
@@ -50,7 +50,7 @@ def install_feedback():
     class FeedbackLLM(OpenAILLM):
         def __init__(self, model_cfg=None):
             super().__init__(model_cfg)
-            if os.getenv("RSI_TASK") in ("moe", "whole", "fabric"):
+            if os.getenv("RSI_TASK") in ("whole", "fabric"):
                 self.client.max_retries = 0
 
         async def generate_with_context(self, system_message, messages, **kwargs):
@@ -72,8 +72,7 @@ def install_feedback():
             else:
                 response = await super().generate_with_context(system_message, messages, **kwargs)
             whole = os.getenv("RSI_TASK") == "whole"
-            moe_mode = whole or os.getenv("RSI_TASK") == "moe"
-            if moe_mode or os.getenv("RSI_TASK") in ("routing", "fabric"):
+            if whole or os.getenv("RSI_TASK") in ("routing", "fabric"):
                 with (trials_dir().parent / "responses.jsonl").open("a", encoding="utf8") as f:
                     f.write(json.dumps({"model": self.model, "response": response}) + "\n")
             # ADRS drops these two cases before calling evaluate().
@@ -87,9 +86,8 @@ def install_feedback():
             limit = LIMIT if whole else MAX_CHARS
             code = parse_full_rewrite(response or "", "cpp" if whole else "python")
             if not code:
-                name = "iacc_params" if moe_mode else "weight_a"
                 record("", rejection="Empty reply. Return a cpp block defining Policy." if whole else
-                       f"Empty reply. Return one Python code block defining {name}.")
+                       f"Empty reply. Return one Python code block defining weight_a.")
             elif len(code) > limit:
                 record(code, rejection=f"Policy has {len(code)} characters, limit {limit}. Shorten it.")
             return response or ""

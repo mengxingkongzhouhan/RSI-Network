@@ -6,19 +6,25 @@ import unittest
 
 import yaml
 
-from network_rsi import algorithms, controller, evolution, executors, moe, registry, runtime_lb
+from network_rsi import algorithms, evolution, executors
+from network_rsi.core import registry
+from network_rsi.algorithms import cpp_controller as controller
 from network_rsi.core import InvalidCandidate, read
-from network_rsi.simulator import engine, VM
+from network_rsi.core.paths import ALGORITHM_DIR
+from network_rsi.core.specs import get_task, load_preset
+from network_rsi.executors import runtime_lb
+from network_rsi.executors.simulator import engine, VM
+from network_rsi.scenarios import moe
 
 
 class RuntimeRoutingTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.task = "lb.global.v1"
-        self.profile = evolution.PROFILES[self.task]
+        self.profile = get_task(self.task).evolution
 
     def test_whole_program_and_native_diff(self):
-        config = registry.defaults(self.task, 2)
+        config, _ = load_preset("default", iterations=2)
         self.assertEqual(config["algorithm"], dict(initial="two_choice", baseline="random_l1"))
         for diff in (False, True):
             evolution.configure(self.root, 2, "offline", self.profile, 3, 5, diff)
@@ -30,10 +36,11 @@ class RuntimeRoutingTests(unittest.TestCase):
             self.assertEqual("SEARCH/REPLACE" in prompt, diff)
             self.assertIn("void route", prompt)
             self.assertNotIn("weight_a", prompt)
-        for source in [evolution.offline_router(i) for i in range(3)]:
-            self.assertEqual(algorithms.RUNTIME_LB.parse(source).payload, source)
+        generate = self.profile.offline_generator()
+        for source in [generate(i) for i in range(3)]:
+            self.assertEqual(registry.ALGORITHMS[self.task].parse(source).payload, source)
         with self.assertRaises(InvalidCandidate):
-            algorithms.RUNTIME_LB.parse("def weight_a(): return 0.5")
+            registry.ALGORITHMS[self.task].parse("def weight_a(): return 0.5")
 
     def test_decode_directions_and_direct_bypass(self):
         rows = [
@@ -83,20 +90,22 @@ struct Policy {
             )
 
     @unittest.skipUnless(os.getenv("TEST_NS3") == "1" and engine() == VM, "requires isolated ns-3")
-    def test_legacy_replay_compatibility(self):
+    def test_weight_and_runtime_replay_match(self):
         spec = read(moe.DEFAULT)
         c = spec.pop("cases")[0]
         path = self.root / c["name"]
         moe.generate(path, {**spec, **c, "releases_ns": [0, 500], "tokens_per_rank": 3})
-        old = controller.NS3.parent / "experiments" / "reference"
         for py, cpp in (
-            ("balance.py", "lb-legacy.cpp"),
-            ("balance_ep128.py", "lb-weight-winner.cpp"),
+            (ALGORITHM_DIR / "balance.py", ALGORITHM_DIR / "lb-legacy.cpp"),
+            (
+                controller.NS3.parent / "experiments/reference/balance_ep128.py",
+                controller.NS3 / "examples/lb-weight-winner.cpp",
+            ),
         ):
-            tree = algorithms.balance((old / py).read_text()).payload
+            tree = algorithms.balance(py.read_text()).payload
             before, _ = executors.route_moe(tree, [path], self.root / "python")
             after, _ = executors.route_runtime(
-                (controller.NS3 / "examples" / cpp).read_text(), [path], self.root / "runtime"
+                cpp.read_text(), [path], self.root / "runtime"
             )
             self.assertEqual(before[0]["elapsed_ns"], after[0]["elapsed_ns"])
             trace = Path(path.name) / "timed_flows.csv"

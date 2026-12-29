@@ -8,8 +8,7 @@ from statistics import fmean
 
 from network_rsi import algorithms
 from network_rsi.algorithms import whole_policy as cc
-from network_rsi.core import Executor, InvalidCandidate
-from network_rsi.core.paths import ALGORITHM_DIR
+from network_rsi.core import Environment, InvalidCandidate
 from network_rsi.executors import simulator
 from network_rsi.executors.runtime_lb import Router
 from network_rsi.scenarios import moe
@@ -34,25 +33,22 @@ def route(tree, spec, output, backend=simulator.simulate_batch):
     return routing_rows(jobs, backend(jobs)), {}
 
 
-def simulate(path, params, output):
+def simulate(path, policy, output):
     target = output / path.name
-    if isinstance(params, Router):
+    if isinstance(policy, Router):
         seed = json.loads((path / "case.json").read_text(encoding="utf8"))["seed"]
 
         def backend(data):
-            return params.replay(data, seed)
-    elif isinstance(params, bytes):
+            return policy.replay(data, seed)
+    elif isinstance(policy, bytes):
         from network_rsi.executors.guest import run_guest
 
         def backend(data):
-            return run_guest([["-2"]], moe_data=b"0 0 " + data, controller=params)[0]
-    else:
-        prefix = ("0 " + " ".join(map(str, params)) + "\n").encode() if params else b""
-
+            return run_guest([["-2"]], moe_data=b"0 0 " + data, controller=policy)[0]
+    elif policy is None:
         def backend(data):
-            payload = prefix + data
             try:
-                return simulator.replay_moe(payload)
+                return simulator.replay_moe(data)
             except RuntimeError as exc:
                 # Only repeat a failed built-in guest job. Never reuse partial JSON,
                 # repeat a generated program, or send a second model request.
@@ -63,7 +59,9 @@ def simulate(path, params, output):
                 target.mkdir(parents=True, exist_ok=True)
                 (target / "guest_failure.txt").write_text(str(exc), encoding="utf8")
                 logging.warning("Guest crashed on %s, retrying once in a new VM", path.name)
-                return simulator.replay_moe(payload)
+                return simulator.replay_moe(data)
+    else:
+        raise TypeError("expected a router, compiled controller or None")
 
     summary = moe.replay(path, target, backend=backend)
     result = json.loads((target / "replay.json").read_text(encoding="utf8"))
@@ -71,22 +69,22 @@ def simulate(path, params, output):
     elapsed = [
         b["finish_ns"] - t for t, b in zip(case["releases_ns"], result["batches"], strict=True)
     ]
-    if params:
-        counters = result["iacc"]
+    if isinstance(policy, bytes):
+        counters = result["control"]
         if (
             counters["acks"] != result["sent"]
             or counters["qps"] != summary["flows"]
             or (summary["flows"] and not counters["refreshes"])
         ):
-            raise ValueError("incomplete IACC feedback")
+            raise ValueError("incomplete controller feedback")
         summary.update(counters)
     return dict(**summary, seed=case["seed"], mean_ns=fmean(elapsed), elapsed_ns=elapsed)
 
 
-def measure(paths, params, output):
+def measure(paths, policy, output):
     # Independent guests. No concurrent candidate evaluation or shared simulation state.
     with ThreadPoolExecutor(max_workers=4) as pool:
-        return list(pool.map(lambda path: simulate(path, params, output), paths))
+        return list(pool.map(lambda path: simulate(path, policy, output), paths))
 
 
 def execute_moe(controller, paths, output, *, compile_fn=cc.compile_policy, measure_fn=measure):
@@ -117,17 +115,16 @@ def execute_moe(controller, paths, output, *, compile_fn=cc.compile_policy, meas
 def route_runtime(source, paths, output):
     from network_rsi.core import save
 
-    params = algorithms.parse((ALGORITHM_DIR / "iacc_seed.py").read_text(encoding="utf8"))
     output.mkdir(parents=True, exist_ok=True)
-    save(output / "routing.json", dict(iacc_x1000=params, interface="lb.global.v1"))
+    save(output / "routing.json", dict(pacing="unpaced", interface="lb.global.v1"))
 
     def build(code):
-        return Router(cc.compile_policy(code, routing=True), params)
+        return Router(cc.compile_policy(code, routing=True))
 
     return execute_moe(source, paths, output, compile_fn=build)
 
 
-RUNTIME_LB = Executor(
+RUNTIME_LB = Environment(
     frozenset({"lb.global.v1"}), "moe_ep128", "batch_times", cc.check_environment, route_runtime
 )
 
@@ -136,16 +133,14 @@ def route_moe(tree, paths, output):
     from network_rsi.core import save
     from network_rsi.executors import moe_balance
 
-    # Fixed native IACC for every routing policy, including the trace baseline.
-    params = algorithms.parse((ALGORITHM_DIR / "iacc_seed.py").read_text(encoding="utf8"))
     start = time.monotonic()
     prepared = [moe_balance.prepare(tree, path, output) for path in paths]
     save(
         output / "routing.json",
-        dict(iacc_x1000=params, window_us=moe_balance.WINDOW_US),
+        dict(pacing="unpaced", window_us=moe_balance.WINDOW_US),
     )
     placed = time.monotonic()
-    rows = measure([p for p, _ in prepared], params, output)
+    rows = measure([p for p, _ in prepared], None, output)
     for row, (_, stats) in zip(rows, prepared, strict=True):
         if sum(stats["l1_dispatch_packets"]) != row["cross_assignments"]:
             raise ValueError("L1 volume mismatch")
@@ -155,17 +150,14 @@ def route_moe(tree, paths, output):
     )
 
 
-FABRIC_BALANCE = Executor(
+FABRIC_BALANCE = Environment(
     frozenset({"lb.ep128.v1"}), "moe_ep128", "batch_times", check_ns3, route_moe
 )
-ROUTING = Executor(frozenset({"lb.weight.v1"}), "two_path", "flow_counts", check_ns3, route)
-MOE = Executor(
+ROUTING = Environment(frozenset({"lb.weight.v1"}), "two_path", "flow_counts", check_ns3, route)
+MOE = Environment(
     frozenset({"cc.global.v1"}),
     "moe_ep128",
     "batch_times",
     cc.check_environment,
     execute_moe,
-)
-IACC = Executor(
-    frozenset({"cc.iacc.params.v1"}), "moe_ep128", "batch_times", check_ns3, execute_moe
 )

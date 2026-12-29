@@ -3,7 +3,7 @@
 from .experiment import (
     SPLITS,
     Algorithm,
-    Executor,
+    Environment,
     Experiment,
     InvalidCandidate,
     Objective,
@@ -22,7 +22,7 @@ __all__ = [
     "Program",
     "Algorithm",
     "Scenario",
-    "Executor",
+    "Environment",
     "Objective",
     "Experiment",
     "read",

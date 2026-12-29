@@ -64,12 +64,28 @@ def compile_scenario():
        lib+"crtn.o","-o","scenario")
 
 
+def find_7zip():
+    candidates = [
+        os.environ.get("SEVEN_ZIP_PATH"),
+        shutil.which("7z.exe"),
+        shutil.which("7z"),
+    ]
+    for name in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"):
+        root = os.environ.get(name)
+        if root:
+            candidates.append(str(Path(root) / "7-Zip" / "7z.exe"))
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        candidates.append(str(Path(local) / "Programs" / "7-Zip" / "7z.exe"))
+    return next((path for path in candidates if path and Path(path).is_file()), None)
+
+
 def main():
     if sys.platform!="win32":
         raise SystemExit("For native Linux use bash tools/build_linux.sh")
     BUILD.mkdir(parents=True,exist_ok=True)
-    seven = shutil.which("7z.exe") or r"C:\Program Files\7-Zip\7z.exe"
-    if not Path(seven).is_file():
+    seven = find_7zip()
+    if not seven:
         raise SystemExit("Install 7-Zip or add its folder to PATH first")
     for name,spec in LOCK.items():
         p = download(name,spec)

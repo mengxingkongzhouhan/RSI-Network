@@ -1,0 +1,24 @@
+Evolve the full per-QP sender congestion control for Alibaba ns-3 dev/qp.
+{{rewrite}}
+Keep the exact signature struct Policy { void on_event(const Event& e, Action& a) {...} };
+State fields, startup, ECN/ACK response, rate selection, timers and recovery are all yours.
+Make a structural change. Avoid literal-only edits and duplicate strategies. Include one short // rationale.
+The caller already defines the following types. Do not redeclare them.
+{{api_types}}
+
+Each QP has a fresh Policy. The simulator calls kind 0 before transmitting, kind 1 per
+nonfinal ACK (e.cnp is a binary ECN echo), kinds 2/3/4 for your three one-shot timers.
+a.rate_bps starts at the current rate per event. Set a positive finite bit/s target,
+clamped to [100 Mbps,400 Gbps]. a.timers[i] defaults to 0 (leave pending unchanged),
+-1 cancels, 500..100000000 resets delay in nanoseconds. Avoid high-frequency polling.
+Use local signals only. No hardcoded scenario IDs, magic absolute time tests, static shared
+state, external access, APIs, IO, system calls, includes, preprocessor, escapes or non-ASCII.
+Available std::min/max/clamp, cmath, cstdint, limits and array. Use matching types.
+EP128 has 400 Gbps links and fixed BDP windows. Many simultaneous QPs converge on
+one output, then after compute one source sends replies to many destinations through
+one shared NIC. Same policy both directions. Data payload 2048 bytes, ECN marking
+starts at 800000 queue bytes, full marking above 3200000. PFC off. Short base RTT.
+Maximize geometric speedup of full dispatch+compute+reply time (weight .8) and
+peak queue reduction ratio (weight .2, no reward below 800 kB). Every byte must arrive.
+Reduce initial overshoot without starving reverse transfers, and recover quickly when
+feedback clears. Explore different feedback laws and state machines. Keep under 1600 tokens.

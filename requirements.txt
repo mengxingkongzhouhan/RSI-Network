@@ -1,0 +1,4 @@
+# Runtime dependencies of the bundled OpenEvolve engine and RSI-Network.
+openai==1.101.0
+PyYAML>=6.0.2,<7
+numpy>=1.22,<3

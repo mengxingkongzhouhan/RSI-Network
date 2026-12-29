@@ -2,13 +2,13 @@ mode: compare
 task: lb.ep128.v1
 algorithm:
   baseline: trace_random
-  initial: reference/balance.py
+  initial: ../network_rsi/algorithms/balance.py
   candidates:
     evolved: reference/balance_ep128.py
 scenario:
   type: moe_ep128
   spec: ../network_rsi/scenarios/moe.json
-executor: ns3
+environment: ns3
 evaluation: batch_latency
 evolution:
   engine: adrs

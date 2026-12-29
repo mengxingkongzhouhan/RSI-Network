@@ -6,71 +6,21 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from network_rsi import algorithms, moe, qp_backend, registry
-from network_rsi.core import InvalidCandidate
+from network_rsi.core import registry
+from network_rsi.executors import qp_backend
 
 
 class QpTests(unittest.TestCase):
-    def test_builtin_selection_and_executor_boundary(self):
-        for name, mode in (("dcqcn", 1), ("hpcc", 3), ("timely", 7)):
-            code = registry.source(name, "cc.rdma.v1", Path("."))
-            self.assertEqual(algorithms.RDMA.parse(code).payload, mode)
-        for code in ('"unknown"', "3", '{"mode":3}', "eval(1)"):
-            with self.assertRaises(InvalidCandidate):
-                algorithms.RDMA.parse(code)
-        self.assertIs(registry.EXECUTORS["alibaba_qp", "cc.rdma.v1"], qp_backend.RDMA)
-        self.assertNotIn(("ns3", "cc.rdma.v1"), registry.EXECUTORS)
-        self.assertNotIn(("alibaba_qp", "lb.global.v1"), registry.EXECUTORS)
+    def test_policy_executor_boundary(self):
+        self.assertIs(registry.ENVIRONMENTS["alibaba_qp", "cc.rdma.policy.v1"], qp_backend.POLICY)
+        self.assertNotIn(("ns3", "cc.rdma.policy.v1"), registry.ENVIRONMENTS)
+        self.assertNotIn(("alibaba_qp", "lb.global.v1"), registry.ENVIRONMENTS)
+        self.assertNotIn("cc.rdma.v1", registry.ALGORITHMS)
 
     def test_guest_boundary(self):
         for mode, data in [(12, b"1 200\n"), (1, b"1 200\nbad")]:
             with self.assertRaises(ValueError):
                 qp_backend.run_case(b"", mode, 42, data)
-
-    def test_missing_ack_rejected_even_if_activations_match(self):
-        with TemporaryDirectory() as td:
-            path = Path(td) / "case"
-            case = dict(
-                name="case",
-                split="development",
-                seed=10,
-                releases_ns=[0],
-                tokens_per_rank=1,
-                routing="uniform",
-                bias=0,
-                propagation_ns=200,
-                expert_base_ns=800,
-                expert_per_assignment_ns=45,
-            )
-            moe.generate(path, case)
-            _, _, compute, counts, _ = moe.load_trace(path)
-            total = counts["payload_bytes"] // (2 * moe.ACTIVATION)
-            stats = dict(
-                mode=1,
-                mtu=2048,
-                qps=counts["flows"],
-                data_packets=8 * total,
-                forwarded=8 * counts["cross_assignments"],
-                acks=8 * total - 1,
-                handle_ack=8 * total - counts["flows"],
-            )
-            fake = dict(
-                sent=2 * total,
-                rx=2 * total,
-                hops=2 * total + 2 * counts["cross_assignments"],
-                rdma=stats,
-                batches=[
-                    dict(
-                        dispatch_rx=total,
-                        combine_rx=total,
-                        expert_times_ns=[[10, 10 + compute[0, i]] for i in range(128)],
-                        finish_ns=10000,
-                    )
-                ],
-            )
-            with patch.object(qp_backend, "run_case", return_value=fake):
-                with self.assertRaisesRegex(ValueError, "RDMA counters"):
-                    qp_backend.simulate(path, 1, b"", Path(td) / "out")
 
     @unittest.skipUnless(os.getenv("TEST_QP") == "1", "requires dev/qp guest")
     def test_cross_and_direct(self):

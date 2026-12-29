@@ -1,0 +1,30 @@
+id: lb.global.v1
+suffix: .cpp
+parser: controller
+
+evolution:
+  kind: whole
+  language: cpp
+  prompt: tasks/prompts/router.txt
+  api_header: ns3/lb-api.h
+  api_namespace: lb
+  api_stop: "} // namespace"
+  workloads: uniform prefill, hotspot prefill, local prefill and small decode
+  rewrite: Return a single fenced cpp block with a complete C++17 replacement, not a patch.
+  diff_rewrite: Use OpenEvolve SEARCH/REPLACE diffs on the C++17 program.
+  offline:
+    - ns3/examples/lb-least.cpp
+    - ns3/examples/lb-rotate.cpp
+    - ns3/examples/lb-dest.cpp
+  duplicate: "Duplicate or constants-only change. Redesign the routing algorithm."
+  max_code_length: 32000
+  max_tokens: 4096
+  timeout: 240
+  top_programs: 1
+  allow_diff: true
+
+seeds:
+  two_choice:
+    file: network_rsi/algorithms/lb-legacy.cpp
+  random_l1:
+    file: network_rsi/algorithms/lb-random.cpp

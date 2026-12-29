@@ -2,7 +2,7 @@
 
 import re
 
-from network_rsi.core.paths import ROOT
+from network_rsi.core.paths import ALGORITHM_DIR, ROOT
 
 NS3 = ROOT / "ns3"
 LIMIT = 32000
@@ -13,10 +13,7 @@ class Rejected(ValueError):
 
 
 def seed():
-    # Materialize all of the original algorithm, not a call to a hidden allocator.
-    body = (NS3 / "iacc.h").read_text(encoding="utf8")
-    body = "\n".join(line for line in body.splitlines() if not line.startswith("#"))
-    return body + "\n\n" + (NS3 / "seed-adapter.inc").read_text(encoding="utf8")
+    return (ALGORITHM_DIR / "ep128.cpp").read_text(encoding="utf8")
 
 
 def check_source(source):

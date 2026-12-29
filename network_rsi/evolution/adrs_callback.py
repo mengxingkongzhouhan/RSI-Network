@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 
 from network_rsi.core import InvalidCandidate, read, save
+from network_rsi.core.catalog import CATALOG
+from network_rsi.core.specs import experiment_from_dict, get_task
 from network_rsi.evolution.trials import record, trials_dir
 
 
@@ -34,7 +36,7 @@ def development(exp, source, duplicate_reason):
             rows, info = exp.execute(program, "development", program.fingerprint[:12])
     except InvalidCandidate as exc:
         return record(source, rejection=str(exc)[:800])
-    # Standalone legacy callbacks also work without an experiment manifest.
+    # Direct callers without a manifest compare against the first development run.
     if ref is None:
         ref = read(previous[0]).get("observations", rows) if previous else rows
     result = exp.assess(rows, ref)
@@ -45,15 +47,15 @@ def development(exp, source, duplicate_reason):
 
 
 def evaluate(program_path):
-    from network_rsi.core.registry import assemble
-    from network_rsi.evolution.search import PROFILES
-
     root = Path(os.environ["RSI_RUN"])
-    plan = read(root / "experiment.json")
+    spec = experiment_from_dict(read(root / "experiment.json"))
     try:
-        exp = assemble(root, plan)
+        exp = CATALOG.experiment(root, spec)
+        profile = get_task(spec.task).evolution
+        if profile is None:
+            raise ValueError(f"{spec.task} has no evolution profile")
         return development(
-            exp, Path(program_path).read_text(encoding="utf8"), PROFILES[plan["task"]].duplicate
+            exp, Path(program_path).read_text(encoding="utf8"), profile.duplicate_reason
         )
     except Exception as exc:
         # OpenEvolve may catch worker exceptions. Never silently select on a broken run.

@@ -4,9 +4,8 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
-from statistics import fmean
 
-from network_rsi.core import Executor, InvalidCandidate, read, save
+from network_rsi.core import Environment, InvalidCandidate, read, save
 from network_rsi.executors.guest import VM, boot, cpio
 from network_rsi.scenarios import moe
 
@@ -61,46 +60,6 @@ def run_case(base, mode, seed, data):
     if not re.fullmatch(rb"[0-9 \n]+", payload) or mode not in (1, 3, 7):
         raise ValueError("invalid RDMA input")
     return boot(base + cpio([("moe.dat", 0o100400, payload)]), 1, 600, 512)[0]
-
-
-def simulate(path, mode, base, output):
-    case = read(path / "case.json")
-    target = output / path.name
-    seed = case["seed"]
-    summary = moe.replay(path, target, lambda data: run_case(base, mode, seed, data))
-    result = read(target / "replay.json")
-    stats = result["rdma"]
-    if (
-        stats["mode"] != mode
-        or stats["qps"] != summary["flows"]
-        or stats["data_packets"] * stats["mtu"] != summary["payload_bytes"]
-        or stats["acks"] != stats["data_packets"]
-        or stats["handle_ack"] != stats["acks"] - stats["qps"]
-        or stats["forwarded"] * stats["mtu"]
-        != 2 * summary["cross_assignments"] * moe.ACTIVATION
-    ):
-        raise ValueError("RDMA counters disagree with trace")
-    elapsed = [
-        b["finish_ns"] - t
-        for t, b in zip(case["releases_ns"], result["batches"], strict=True)
-    ]
-    return dict(
-        **summary, seed=seed, mean_ns=fmean(elapsed), elapsed_ns=elapsed, rdma=stats
-    )
-
-
-def execute(mode, paths, output):
-    start = time.monotonic()
-    base = image()
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        rows = list(pool.map(lambda p: simulate(p, mode, base, output), paths))
-    return rows, dict(
-        simulation_seconds=time.monotonic() - start,
-        guest_sha256=sha256(base).hexdigest(),
-    )
-
-
-RDMA = Executor(frozenset({"cc.rdma.v1"}), "moe_ep128", "batch_times", check, execute)
 
 
 def incast_case(path, base, output):
@@ -174,6 +133,6 @@ def run_policy(source, paths, output):
     )
 
 
-POLICY = Executor(
+POLICY = Environment(
     frozenset({"cc.rdma.policy.v1"}), "incast_ep128", "batch_times", check, run_policy
 )

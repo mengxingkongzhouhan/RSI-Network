@@ -4,107 +4,23 @@ import asyncio
 import os
 import shutil
 from contextlib import contextmanager, nullcontext
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
-from network_rsi.algorithms import cpp_controller as cc
-from network_rsi.algorithms.policy import MAX_CHARS
 from network_rsi.core import read, save
-from network_rsi.evolution import offline, prompts
+from network_rsi.core.specs import ExperimentSpec, EvolutionSpec, get_task
+from network_rsi.evolution import offline
 from network_rsi.evolution.feedback import install_feedback
 
 HERE = Path(__file__).resolve().parent
 
 
-def offline_controller(i):
-    name = ("direct", "pressure", "residual")[i]
-    return (cc.NS3 / "examples" / (name + ".cpp")).read_text(encoding="utf8")
-
-
-def offline_router(i):
-    name = ("least", "rotate", "dest")[i]
-    return (cc.NS3 / "examples" / ("lb-" + name + ".cpp")).read_text(encoding="utf8")
-
-
-def offline_candidate(i):
-    vector = [(2, 1, 0.1, 1, 0.2, 1), (4, 2, 0.4, 0.99, 0.5, 2), (1, 1, 1, 1, 0, 0.5)][
-        i
-    ]
-    return f"def iacc_params():\n    return {vector}\n"
-
-
-def duplicate_weight(trial):
-    return (
-        f"Duplicate of {trial['candidate']} (score {trial['metrics']['combined_score']:.5f}). "
-        "Change the formula, not just names or formatting."
-    )
-
-
-@dataclass(frozen=True)
-class Profile:
-    kind: str
-    generator: Callable
-    duplicate: Callable
-    prompt: str
-    length: int
-    tokens: int
-
-
-PROFILES = {
-    "cc.rdma.policy.v1": Profile(
-        "whole",
-        None,
-        lambda _: "Duplicate or literals-only change. Redesign the state machine.",
-        prompts.RDMA,
-        cc.LIMIT,
-        4096,
-    ),
-    "lb.global.v1": Profile(
-        "whole",
-        offline_router,
-        lambda _: "Duplicate or constants-only change. Redesign the routing algorithm.",
-        prompts.ROUTER,
-        cc.LIMIT,
-        4096,
-    ),
-    "lb.ep128.v1": Profile(
-        "fabric",
-        offline.example,
-        duplicate_weight,
-        prompts.FABRIC_BALANCE,
-        MAX_CHARS,
-        1200,
-    ),
-    "cc.global.v1": Profile(
-        "whole",
-        offline_controller,
-        lambda _: "Duplicate algorithm or constants-only change. Redesign the logic.",
-        prompts.CONTROLLER,
-        cc.LIMIT,
-        8192,
-    ),
-    "cc.iacc.params.v1": Profile(
-        "moe",
-        offline_candidate,
-        lambda _: "Duplicate IACC parameters",
-        prompts.PARAMETERS,
-        MAX_CHARS,
-        500,
-    ),
-    "lb.weight.v1": Profile(
-        "routing", offline.example, duplicate_weight, "", MAX_CHARS, 900
-    ),
-}
-
-
-def configure(folder, rounds, model, profile, islands, interval, diff=False):
+def configure(folder, rounds, model, profile: EvolutionSpec, islands, interval, diff=False):
     import yaml
 
     cfg = yaml.safe_load((HERE / "config.yaml").read_text(encoding="utf8"))
     cfg.update(
         max_iterations=rounds,
-        max_code_length=profile.length,
+        max_code_length=profile.max_code_length,
         diff_based_evolution=diff,
     )
     cfg["database"].update(num_islands=islands, migration_interval=interval)
@@ -117,37 +33,24 @@ def configure(folder, rounds, model, profile, islands, interval, diff=False):
             exploitation_ratio=0.6,
         )
     cfg["evaluator"].update(parallel_evaluations=1, timeout=360)
-    if profile.prompt:
-        names = []
-        if (folder / "moe.json").exists():
-            names = [
-                c["name"]
-                for c in read(folder / "moe.json")["cases"]
-                if c["split"] == "development"
-            ]
-        prompt = profile.prompt
-        if diff:
-            prompt = prompt.replace(
-                prompts.REWRITE,
-                "Use OpenEvolve SEARCH/REPLACE diffs on the C++17 program.",
-            )
-        if names:
-            prompt = prompt.replace(
-                "uniform prefill, hotspot prefill, local prefill and small decode",
-                ", ".join(names),
-            ).replace(
-                "uniform prefill, hot experts, group-local routing, small decode",
-                ", ".join(names),
-            )
+    names = []
+    if (folder / "moe.json").exists():
+        names = [
+            c["name"]
+            for c in read(folder / "moe.json")["cases"]
+            if c["split"] == "development"
+        ]
+    prompt = profile.prompt_text(names, diff=diff)
+    if prompt:
         cfg["prompt"]["system_message"] = prompt
-    if profile.kind == "whole":
-        cfg["language"] = "cpp"
-        cfg["prompt"]["num_top_programs"] = 1
+    cfg["language"] = profile.language
+    if profile.top_programs is not None:
+        cfg["prompt"]["num_top_programs"] = profile.top_programs
     cfg["llm"] = dict(
         models=[dict(name=model, weight=1.0)],
         retries=0,
-        timeout=240 if profile.kind == "whole" else 120,
-        max_tokens=profile.tokens,
+        timeout=profile.timeout,
+        max_tokens=profile.max_tokens,
     )
     if model != "offline":
         cfg["random_seed"] = None
@@ -211,33 +114,30 @@ def global_migrations(database, root):
     database.migrate_programs = perform
 
 
-def adrs(exp, plan, initial, *, live, key):
+def adrs(exp, spec: ExperimentSpec, initial, *, live, key):
     from openevolve import OpenEvolve
     from openevolve.config import LLMConfig, LLMModelConfig, load_config
 
     root = exp.folder
-    profile = PROFILES[plan["task"]]
-    opts = plan["evolution"]
-    rounds = opts["iterations"]
+    profile = get_task(spec.task).evolution
+    if profile is None:
+        raise ValueError(f"{spec.task} has no evolution profile")
+    opts = spec.search
+    rounds = opts.iterations
     model = (
         load_config(str(HERE / "config.yaml")).llm.models[0].name if live else "offline"
     )
-    diff = opts.get("diff_based_evolution", False)
+    diff = opts.diff_based_evolution
     configure(
-        root, rounds, model, profile, opts["islands"], opts["migration_interval"], diff
+        root, rounds, model, profile, opts.islands, opts.migration_interval, diff
     )
     cfg = load_config(str(root / "config.yaml"))
-    if profile.kind == "whole":
-        api = "lb-api.h" if plan["task"] == "lb.global.v1" else "policy-api.h"
-        if plan["task"] == "cc.rdma.policy.v1":
-            api = "rdma-api.h"
-        shutil.copy2(cc.NS3 / api, root / api)
-    if profile.kind == "routing":
-        (root / "initial_program.py").write_text(initial, encoding="utf8")
+    if profile.api_header:
+        shutil.copy2(profile.api_header, root / profile.api_header.name)
     service = (
         nullcontext("https://api.deepseek.com")
         if live
-        else offline.local_api(profile.generator, diff=diff)
+        else offline.local_api(profile.offline_generator(), diff=diff)
     )
     with worker_context(root, profile, diff), service as url:
         cfg.llm = LLMConfig(
@@ -255,10 +155,10 @@ def adrs(exp, plan, initial, *, live, key):
             config=cfg,
             output_dir=str(root),
         )
-        if plan["task"] == "cc.rdma.policy.v1":
+        if profile.shared_budget:
             global_migrations(driver.database, root)
-            if live and os.getenv("RSI_RESUME_RDMA_FIRST"):
-                prior = Path(os.environ["RSI_RESUME_RDMA_FIRST"])
+            if live and profile.resume_env and os.getenv(profile.resume_env):
+                prior = Path(os.environ[profile.resume_env])
                 for name in (
                     "manifest.json",
                     "initial.cpp",
@@ -317,33 +217,29 @@ def adrs(exp, plan, initial, *, live, key):
 ENGINES = {"adrs": adrs}
 
 
-def build_search(plan, live, key):
+def build_search(spec: ExperimentSpec, live, key):
     from functools import partial
 
-    opts = plan["evolution"]
-    engine = opts.setdefault("engine", "adrs")
+    opts = spec.search
+    engine = opts.engine
     if engine not in ENGINES:
         raise ValueError(f"Unknown search engine: {engine}")
     if engine == "adrs":
-        if plan["task"] == "cc.rdma.policy.v1" and not live:
+        profile = get_task(spec.task).evolution
+        if profile is None:
+            raise ValueError(f"{spec.task} has no evolution profile")
+        if not live and profile.offline_generator() is None:
             raise ValueError(
-                "Use --live for RDMA OpenEvolve or --mode run for the local seed"
+                f"{spec.task} has no offline candidates; use --live or --mode run"
             )
-        if plan["task"] not in PROFILES or plan["evaluation"] == "max_batch_latency":
+        if spec.evaluation.objective == "max_batch_latency":
             raise ValueError(
                 "ADRS requires a prompt for the selected task and objective"
             )
-        diff = opts.setdefault("diff_based_evolution", False)
-        if type(diff) is not bool or (diff and PROFILES[plan["task"]].kind != "whole"):
+        if opts.diff_based_evolution and not profile.allow_diff:
             raise ValueError(
                 "diff_based_evolution must be boolean and requires a full C++ policy"
             )
-        for name, default, maximum in (
-            ("iterations", 1, 100 if live else 3),
-            ("islands", 1, 100),
-            ("migration_interval", 50, 10000),
-        ):
-            value = opts.setdefault(name, default)
-            if type(value) is not int or not 1 <= value <= maximum:
-                raise ValueError(f"{name} must be an integer in [1,{maximum}]")
+        if not 1 <= opts.iterations <= (100 if live else 3):
+            raise ValueError("iterations must be in [1,100] live or [1,3] offline")
     return partial(ENGINES[engine], live=live, key=key)

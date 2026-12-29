@@ -1,0 +1,11 @@
+mode: evolve
+task: cc.global.v1
+algorithm:
+  initial: ep128
+scenario:
+  type: moe_ep128
+  spec: ../network_rsi/scenarios/moe.json
+environment: ns3
+evaluation: batch_latency
+evolution:
+  engine: adrs

@@ -1,0 +1,28 @@
+id: cc.global.v1
+suffix: .cpp
+parser: controller
+
+evolution:
+  kind: whole
+  language: cpp
+  prompt: tasks/prompts/controller.txt
+  api_header: ns3/policy-api.h
+  api_namespace: cc
+  api_stop: struct Header
+  workloads: uniform prefill, hotspot prefill, local prefill and small decode
+  rewrite: Return a single fenced cpp block with a complete C++17 replacement, not a patch.
+  diff_rewrite: Use OpenEvolve SEARCH/REPLACE diffs on the C++17 program.
+  offline:
+    - ns3/examples/direct.cpp
+    - ns3/examples/pressure.cpp
+    - ns3/examples/residual.cpp
+  duplicate: "Duplicate algorithm or constants-only change. Redesign the logic."
+  max_code_length: 32000
+  max_tokens: 8192
+  timeout: 240
+  top_programs: 1
+  allow_diff: true
+
+seeds:
+  ep128:
+    file: network_rsi/algorithms/ep128.cpp

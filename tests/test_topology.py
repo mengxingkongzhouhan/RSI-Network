@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from network_rsi import topology
+from network_rsi.scenarios import topology
 
 
 class TopologyTests(unittest.TestCase):

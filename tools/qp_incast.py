@@ -4,9 +4,10 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from network_rsi.algorithms import RDMA_MODES
 from network_rsi.core import save
 from network_rsi.executors.qp_backend import check, image, run_case
+
+MODES = {"dcqcn": 1, "hpcc": 3, "timely": 7}
 
 
 def incast():
@@ -24,7 +25,7 @@ if __name__ == "__main__":
     output.mkdir(parents=True, exist_ok=True)
     check()
     base = image()
-    for name, mode in RDMA_MODES.items():
+    for name, mode in MODES.items():
         row = run_case(base, mode, 301, incast())
         assert row["rx"] == row["sent"] == 2 * 96 * 64
         assert row["rdma"]["acks"] == row["rdma"]["data_packets"] == row["rx"] * 4

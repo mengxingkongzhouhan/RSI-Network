@@ -2,11 +2,11 @@ mode: compare
 task: lb.weight.v1
 algorithm:
   baseline: equal_split
-  initial: reference/balance.py
+  initial: ../network_rsi/algorithms/balance.py
 scenario:
   type: two_path
   spec: ../network_rsi/scenarios/scenarios.json
-executor: ns3
+environment: ns3
 evaluation: routing_quality
 evolution:
   engine: adrs

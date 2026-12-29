@@ -1,90 +1,145 @@
-"""Compatibility contracts for the package layout and file-based ADRS workers."""
+"""Package layout and current ADRS callback contracts."""
 
 import importlib
 import importlib.util
 import subprocess
 import sys
 import unittest
-from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import yaml
 
 from network_rsi.core import registry
-from network_rsi.core.paths import (
-    ALGORITHM_DIR,
-    PACKAGE,
-    ROOT,
-    SCENARIO_DIR,
-    input_path,
-)
+from network_rsi.core.paths import ALGORITHM_DIR, PACKAGE, ROOT
 
 
 class PackageLayoutTests(unittest.TestCase):
-    def test_flat_imports_share_module_state(self):
-        for package, names in {
-            "core": "registry",
-            "algorithms": "policy whole_policy initial_program iacc_seed",
-            "scenarios": "iacc moe topology",
-            "executors": "guest simulator runtime_lb moe_balance qp_backend",
-            "evaluation": "metrics",
-            "evolution": "adrs_callback feedback offline prompts trials",
-            "legacy": "evaluator moe_evaluator whole_evaluator moe_search",
-            "reports": "report moe_report legacy_reports",
+    def test_public_submodules_import(self):
+        for name in (
+            "network_rsi.core.archive",
+            "network_rsi.core.catalog",
+            "network_rsi.core.registry",
+            "network_rsi.core.runner",
+            "network_rsi.core.specs",
+            "network_rsi.algorithms.policy",
+            "network_rsi.algorithms.whole_policy",
+            "network_rsi.algorithms.initial_program",
+            "network_rsi.scenarios.moe",
+            "network_rsi.scenarios.topology",
+            "network_rsi.executors.guest",
+            "network_rsi.executors.simulator",
+            "network_rsi.executors.runtime_lb",
+            "network_rsi.executors.moe_balance",
+            "network_rsi.executors.qp_backend",
+            "network_rsi.executors.two_path",
+            "network_rsi.executors.moe_eval",
+            "network_rsi.evaluation.metrics",
+            "network_rsi.evolution.adrs_callback",
+            "network_rsi.evolution.feedback",
+            "network_rsi.evolution.offline",
+            "network_rsi.evolution.trials",
+        ):
+            with self.subTest(name=name):
+                self.assertIsNotNone(importlib.import_module(name))
+
+    def test_adrs_loads_callback_by_filename(self):
+        path = PACKAGE / "evolution" / "adrs_callback.py"
+        spec = importlib.util.spec_from_file_location("evaluation_module", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertTrue(callable(module.evaluate))
+
+    def test_builtin_seed_sources_are_in_algorithms(self):
+        for name, filename in {
+            "ep128": "ep128.cpp",
+            "two_choice": "lb-legacy.cpp",
+            "random_l1": "lb-random.cpp",
+            "trace_random": "trace_random.py",
+            "equal_split": "initial_program.py",
         }.items():
-            for name in names.split():
-                with self.subTest(name=name):
-                    self.assertIs(
-                        importlib.import_module(f"network_rsi.{name}"),
-                        importlib.import_module(f"network_rsi.{package}.{name}"),
-                    )
-        self.assertIs(
-            importlib.import_module("network_rsi.controller"),
-            importlib.import_module("network_rsi.algorithms.cpp_controller"),
-        )
+            with self.subTest(seed=name):
+                task, make = registry.SEEDS[name]
+                source = (ALGORITHM_DIR / filename).read_text(encoding="utf8")
+                self.assertEqual(make(), source)
+                registry.ALGORITHMS[task].parse(source)
 
-    def test_adrs_loads_callbacks_by_filename(self):
-        for filename in (
-            "adrs_callback.py",
-            "evolution/adrs_callback.py",
-            "evaluator.py",
-            "moe_evaluator.py",
-            "whole_evaluator.py",
+    def test_task_definitions_are_yaml_files(self):
+        from network_rsi.algorithms import PARSERS
+        from network_rsi.core.specs import TASK_DIR, load_tasks
+
+        tasks = load_tasks()
+        self.assertEqual(set(tasks), {path.stem for path in TASK_DIR.glob("*.yaml")})
+        for task_id, task in tasks.items():
+            with self.subTest(task=task_id):
+                self.assertIn(task.parser, PARSERS)
+                self.assertEqual(registry.ALGORITHMS[task_id].suffix, task.suffix)
+                if task.evolution is not None:
+                    self.assertGreater(task.evolution.max_code_length, 0)
+                    self.assertGreater(task.evolution.max_tokens, 0)
+                    if task.evolution.prompt is not None:
+                        self.assertTrue(task.evolution.prompt.is_file())
+                    if task.evolution.api_header is not None:
+                        self.assertTrue(task.evolution.api_header.is_file())
+
+    def test_removed_compatibility_interfaces_absent(self):
+        self.assertNotIn("cc.iacc.params.v1", registry.ALGORITHMS)
+        self.assertNotIn("cc.rdma.v1", registry.ALGORITHMS)
+        self.assertNotIn("iacc", registry.SCENARIOS)
+        self.assertNotIn("iacc", registry.SEEDS)
+        self.assertNotIn("iacc_parameters", registry.SEEDS)
+        algorithms = importlib.import_module("network_rsi.algorithms")
+        executors = importlib.import_module("network_rsi.executors")
+        self.assertFalse(hasattr(algorithms, "PARAMETERS"))
+        self.assertNotIn("rdma", algorithms.PARSERS)
+        self.assertFalse(hasattr(executors, "IACC"))
+        from network_rsi.core import paths
+        self.assertFalse(hasattr(paths, "input_path"))
+        for name in (
+            "network_rsi.moe_evaluator",
+            "network_rsi.whole_evaluator",
+            "network_rsi.evaluator",
+            "network_rsi.adrs_callback",
+            "network_rsi.policy",
+            "network_rsi.legacy",
+            "network_rsi.legacy.evaluator",
+            "network_rsi.legacy.moe_search",
+            "network_rsi.legacy.whole_evaluator",
+            "network_rsi.reports",
         ):
-            with self.subTest(filename=filename):
-                spec = importlib.util.spec_from_file_location("evaluation_module", PACKAGE / filename)
-                module = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(module)
-                self.assertTrue(callable(module.evaluate))
+            with self.subTest(module=name), self.assertRaises(ModuleNotFoundError):
+                importlib.import_module(name)
 
-    def test_old_builtin_paths_and_custom_inputs(self):
-        for name in ("moe.json", "scenarios.json", "incast.json", "iacc.json"):
-            self.assertEqual(input_path(PACKAGE / name), SCENARIO_DIR / name)
-        for name, task in (
-            ("initial_program.py", "lb.weight.v1"),
-            ("iacc_seed.py", "cc.iacc.params.v1"),
-        ):
-            source = registry.source("../network_rsi/" + name, task, ROOT / "experiments")
-            self.assertEqual(source, (ALGORITHM_DIR / name).read_text(encoding="utf8"))
-        with TemporaryDirectory() as directory:
-            custom = Path(directory) / "moe.json"
-            self.assertEqual(input_path(custom), custom)
-            custom.write_text("{}")
-            self.assertEqual(input_path(custom), custom)
-
-    def test_experiment_files_resolve_without_legacy_fallback(self):
+    def test_experiment_files_resolve(self):
         for path in (ROOT / "experiments").glob("*.yaml"):
             with self.subTest(config=path.name):
                 config = yaml.safe_load(path.read_text(encoding="utf8"))
-                self.assertTrue((path.parent / config["scenario"]["spec"]).is_file())
-                task = config["task"]
+                spec = registry.parse_experiment(config, path.parent)
+                self.assertTrue(spec.scenario.path.is_file())
+                self.assertIn(spec.environment, registry.ENVIRONMENT_SPECS)
+                task = spec.task
                 algorithm = config["algorithm"]
+                if spec.initial not in registry.SEEDS:
+                    initial = (path.parent / spec.initial).resolve()
+                    self.assertEqual(initial.parent, ALGORITHM_DIR)
+                    self.assertTrue(initial.is_file())
                 for value in (
                     algorithm["initial"],
                     algorithm["baseline"],
                     *algorithm.get("candidates", {}).values(),
                 ):
                     registry.ALGORITHMS[task].parse(registry.source(value, task, path.parent))
+
+    def test_presets_and_environments_resolve(self):
+        from network_rsi.core.specs import load_environments, load_preset
+
+        environments = load_environments()
+        self.assertIn("ns3", environments)
+        for alias in ("default", "two-path", "moe-evolve"):
+            with self.subTest(preset=alias):
+                config, base = load_preset(alias, iterations=1)
+                spec = registry.parse_experiment(config, base)
+                self.assertIn(spec.task, registry.ALGORITHMS)
+                self.assertIn(spec.environment, environments)
+                self.assertTrue(spec.scenario.path.is_file())
 
     def test_cli_rescoring_does_not_load_simulation_or_search(self):
         script = (

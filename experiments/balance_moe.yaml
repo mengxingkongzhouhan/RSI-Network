@@ -2,14 +2,14 @@ mode: compare
 task: lb.global.v1
 algorithm:
   baseline: random_l1
-  initial: ../ns3/examples/lb-legacy.cpp
+  initial: ../network_rsi/algorithms/lb-legacy.cpp
   candidates:
     weight_winner: ../ns3/examples/lb-weight-winner.cpp
     full_winner: reference/balance_full.cpp
 scenario:
   type: moe_ep128
   spec: ../network_rsi/scenarios/moe.json
-executor: ns3
+environment: ns3
 evaluation: batch_latency
 evolution:
   engine: adrs

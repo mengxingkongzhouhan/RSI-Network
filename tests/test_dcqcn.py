@@ -11,13 +11,13 @@ from network_rsi import (
     algorithms,
     evaluation,
     evolution,
-    qp_backend,
-    registry,
     scenarios,
 )
+from network_rsi.executors import qp_backend
 from network_rsi.core import read
-from network_rsi.core.paths import SCENARIO_DIR
-from network_rsi.whole_policy import compile_policy
+from network_rsi.core import registry
+from network_rsi.core.paths import ALGORITHM_DIR, SCENARIO_DIR
+from network_rsi.algorithms.whole_policy import compile_policy
 
 
 class DcqcnTests(unittest.TestCase):
@@ -26,9 +26,7 @@ class DcqcnTests(unittest.TestCase):
         self.manifest = scenarios.prepare_incast(
             SCENARIO_DIR / "incast.json", self.root
         )
-        self.seed = (registry.HERE.parent / "ns3/examples/dcqcn.cpp").read_text(
-            encoding="ascii"
-        )
+        self.seed = (ALGORITHM_DIR / "dcqcn.cpp").read_text(encoding="ascii")
 
     def test_workload_is_disjoint_and_frozen(self):
         paths = scenarios.incast_cases(self.root, "development")
@@ -72,7 +70,7 @@ class DcqcnTests(unittest.TestCase):
         )
 
     def test_reject_literal_only_changes(self):
-        parse = algorithms.RDMA_POLICY.parse
+        parse = registry.ALGORITHMS["cc.rdma.policy.v1"].parse
         self.assertEqual(
             parse(self.seed).fingerprint,
             parse(self.seed.replace("4000", "6000")).fingerprint,

@@ -2,7 +2,6 @@
 
 from .ns3 import (
     FABRIC_BALANCE,
-    IACC,
     MOE,
     ROUTING,
     RUNTIME_LB,
@@ -21,7 +20,6 @@ from .ns3 import (
 __all__ = [
     "ROUTING",
     "MOE",
-    "IACC",
     "RUNTIME_LB",
     "FABRIC_BALANCE",
     "check_ns3",

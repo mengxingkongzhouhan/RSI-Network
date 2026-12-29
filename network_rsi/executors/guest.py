@@ -28,11 +28,7 @@ def run_guest(batch, *, moe_data=None, controller=None):
     def valid(line):
         if line == ["-1"]:  # L0/L1 topology and port probes
             return True
-        # Static routing jobs have 11 fields. IACC has a numeric header and
-        # six fields per QP. Keep the guest's numeric-only input boundary.
-        iacc = (18 <= len(line) <= 12 + 6*32 and line[0] == "0"
-                and (len(line)-12) % 6 == 0)
-        return (len(line) == 11 or iacc) and all(
+        return len(line) == 11 and all(
             re.fullmatch(r"[0-9.+eE-]{1,32}", x) for x in line)
 
     extra = []

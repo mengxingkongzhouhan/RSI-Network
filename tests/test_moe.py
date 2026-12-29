@@ -5,8 +5,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from network_rsi import moe
-from network_rsi.guest import run_guest
+from network_rsi.scenarios import moe
+from network_rsi.executors.guest import run_guest
 
 
 class MoeTests(unittest.TestCase):

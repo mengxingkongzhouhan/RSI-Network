@@ -1,12 +1,29 @@
 """Pure scorers. Re-evaluate a saved experiment without an executor or optimizer."""
 
+import math
 from statistics import fmean, geometric_mean
 
 from network_rsi.core import SPLITS, Objective, check_rows
 from network_rsi.evaluation.metrics import average, metrics
 
 
-def scores(rows, baseline):
+def _geomean(ratios, weights=None):
+    if not weights:
+        return geometric_mean(ratios.values())
+    total = 0.0
+    value = 0.0
+    for name, ratio in ratios.items():
+        weight = weights.get(name, 1.0)
+        if type(weight) not in (int, float) or not math.isfinite(weight) or weight <= 0:
+            raise ValueError(f"case weight for {name} must be a positive finite number")
+        total += weight
+        value += weight * math.log(ratio)
+    if total <= 0:
+        raise ValueError("case weights must have positive total")
+    return math.exp(value / total)
+
+
+def scores(rows, baseline, weights=None):
     ratios = {}
     for row, ref in zip(rows, baseline, strict=True):
         if any(
@@ -17,10 +34,10 @@ def scores(rows, baseline):
         if row["name"] in ratios:
             raise ValueError("duplicate workload")
         ratios[row["name"]] = ref["mean_ns"] / row["mean_ns"]
-    return dict(combined_score=geometric_mean(ratios.values()), valid=1.0, **ratios)
+    return dict(combined_score=_geomean(ratios, weights), valid=1.0, **ratios)
 
 
-def batches(rows, baseline):
+def batches(rows, baseline, weights=None):
     def normalize(row):
         times = row["elapsed_ns"]
         if len(times) != row["batches"] or not times or min(times) <= 0:
@@ -31,42 +48,56 @@ def batches(rows, baseline):
 
     normalized = list(map(normalize, rows))
     return dict(
-        metrics=scores(normalized, list(map(normalize, baseline))),
+        metrics=scores(normalized, list(map(normalize, baseline)), weights),
         observations=normalized,
     )
 
 
-def flows(rows, baseline):
+def flows(rows, baseline, weights=None):
     assessed = []
     for row, ref in zip(rows, baseline, strict=True):
         if (row["case"], row["seed"]) != (ref["case"], ref["seed"]):
             raise ValueError("unpaired routing observations")
         assessed.append(dict(row, metrics=metrics(row["raw"])))
-    return dict(metrics=average(assessed), observations=assessed)
+    if not weights:
+        return dict(metrics=average(assessed), observations=assessed)
+    total = 0.0
+    combined = {}
+    for row in assessed:
+        weight = weights.get(row["case"], 1.0)
+        if type(weight) not in (int, float) or not math.isfinite(weight) or weight <= 0:
+            raise ValueError(f"case weight for {row['case']} must be a positive finite number")
+        total += weight
+        for key, value in row["metrics"].items():
+            combined[key] = combined.get(key, 0.0) + weight * value
+    if total <= 0:
+        raise ValueError("case weights must have positive total")
+    return dict(metrics={key: value / total for key, value in combined.items()}, observations=assessed)
 
 
-def worst_batch(rows, baseline):
-    result = batches(rows, baseline)
-    ratios = [
-        max(ref["elapsed_ns"]) / max(row["elapsed_ns"])
+def worst_batch(rows, baseline, weights=None):
+    result = batches(rows, baseline, weights)
+    ratios = {
+        row["name"]: max(ref["elapsed_ns"]) / max(row["elapsed_ns"])
         for row, ref in zip(rows, baseline, strict=True)
-    ]
-    result["metrics"] = dict(combined_score=geometric_mean(ratios), valid=1.0)
+    }
+    result["metrics"] = dict(combined_score=_geomean(ratios, weights), valid=1.0)
     return result
 
 
-def incast(rows, baseline):
-    result = batches(rows, baseline)
+def incast(rows, baseline, weights=None):
+    result = batches(rows, baseline, weights)
     metrics = result["metrics"]
-    ratios = []
+    latency = {row["name"]: metrics[row["name"]] for row in rows}
+    ratios = {}
     for row, ref in zip(rows, baseline, strict=True):
         # No extra credit for reducing queues below the ECN marking threshold.
         q = max(800000, ref["rdma"]["peak_queue_bytes"]) / max(
             800000, row["rdma"]["peak_queue_bytes"]
         )
-        ratios.append(q)
-    metrics["latency_speedup"] = metrics["combined_score"]
-    metrics["queue_ratio"] = geometric_mean(ratios)
+        ratios[row["name"]] = q
+    metrics["latency_speedup"] = _geomean(latency, weights)
+    metrics["queue_ratio"] = _geomean(ratios, weights)
     metrics["combined_score"] = (
         metrics["latency_speedup"] ** 0.8 * metrics["queue_ratio"] ** 0.2
     )
@@ -94,11 +125,12 @@ def rescore(archive, name=None):
     if set(records) != set(archive["programs"]) or ref not in records:
         raise ValueError("missing algorithm records")
     result = {}
+    weights = archive.get("evaluation_weights")
     for split in SPLITS:
         reference = records[ref][split]
         result[split] = {}
         for label, parts in records.items():
             rows = parts[split]
             check_rows(rows, split, archive["manifest"])
-            result[split][label] = objective.score(rows, reference)["metrics"]
+            result[split][label] = objective.score(rows, reference, weights)["metrics"]
     return dict(objective=name, **result)

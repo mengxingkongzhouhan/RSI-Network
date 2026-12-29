@@ -1,0 +1,11 @@
+mode: evolve
+task: lb.weight.v1
+algorithm:
+  initial: equal_split
+scenario:
+  type: two_path
+  spec: ../network_rsi/scenarios/scenarios.json
+environment: ns3
+evaluation: routing_quality
+evolution:
+  engine: adrs

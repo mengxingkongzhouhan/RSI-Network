@@ -1,6 +1,7 @@
 """Cross-module tests. No guests, model server or external credentials required."""
 
 import os
+from dataclasses import replace
 from pathlib import Path
 import subprocess
 import sys
@@ -8,10 +9,19 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from network_rsi import algorithms, evaluation, executors, registry, scenarios
-from network_rsi.adrs_callback import development
-from network_rsi.core import Executor, InvalidCandidate, read, run_experiment, save
-from network_rsi.core.paths import SCENARIO_DIR
+from network_rsi import algorithms, evaluation, executors, scenarios
+from network_rsi.core import registry
+from network_rsi.core import Environment, InvalidCandidate, read, run_experiment, save
+from network_rsi.core.specs import (
+    EnvironmentSpec,
+    EvaluationSpec,
+    ExperimentSpec,
+    ScenarioSpec,
+    SearchSpec,
+    load_preset,
+)
+from network_rsi.evolution.adrs_callback import development
+from network_rsi.core.paths import ROOT, SCENARIO_DIR
 
 
 class ExperimentTests(unittest.TestCase):
@@ -40,27 +50,35 @@ class ExperimentTests(unittest.TestCase):
             ]
             return executors.routing_rows(jobs, raw), {}
 
-        self.plan = dict(
-            scenario=str(SCENARIO_DIR / "scenarios.json"),
+        self.spec = ExperimentSpec(
+            scenario=ScenarioSpec("two_path", SCENARIO_DIR / "scenarios.json"),
             task="lb.weight.v1",
-            executor="testbed",
-            workload="two_path",
-            evaluation="routing_quality",
+            environment="testbed",
+            evaluation=EvaluationSpec("routing_quality"),
+            search=SearchSpec(),
             mode="compare",
+            initial="equal_split",
+            baseline="equal_split",
         )
-        backend = Executor(
+        backend = Environment(
             frozenset({"lb.weight.v1"}), "two_path", "flow_counts", lambda: None, fake_backend
         )
-        self.enterContext(patch.dict(registry.EXECUTORS, {("testbed", "lb.weight.v1"): backend}))
-        self.exp = registry.assemble(self.folder, self.plan)
+        self.enterContext(patch.dict(registry.ENVIRONMENTS, {("testbed", "lb.weight.v1"): backend}))
+        self.enterContext(
+            patch.dict(
+                registry.ENVIRONMENT_SPECS,
+                {"testbed": EnvironmentSpec("testbed", "testbed")},
+            )
+        )
+        self.exp = registry.assemble(self.folder, self.spec)
 
     def test_replace_executor_and_rescore_without_execution(self):
-        config = registry.defaults("lb.weight.v1", 1)
-        config.update(executor="testbed", mode="compare")
+        config, base = load_preset("two-path", iterations=1)
+        config.update(environment="testbed", mode="compare")
         policy = self.folder / "candidate.py"
         policy.write_text(self.candidate)
         config["algorithm"].update(baseline="equal_split", initial=str(policy))
-        root, scores = registry.launch(self.folder, config, registry.HERE)
+        root, scores = registry.launch(self.folder, config, base)
         archive = read(root / "observations.json")
         self.assertEqual(len(self.calls), 4)
         self.assertEqual(evaluation.rescore(archive), scores)
@@ -71,15 +89,76 @@ class ExperimentTests(unittest.TestCase):
             evaluation.rescore(archive)
 
     def test_run_only_initial(self):
-        plan = dict(self.plan, mode="run")
-        archive = run_experiment(self.exp, plan, dict(initial=self.candidate))
+        archive = run_experiment(
+            self.exp, replace(self.spec, mode="run"), dict(initial=self.candidate)
+        )
         self.assertEqual(self.calls, [("development", 0.25), ("validation", 0.25)])
         self.assertEqual(set(evaluation.rescore(archive)["validation"]), {"initial"})
+
+    def test_case_selection_is_configurable(self):
+        config, base = load_preset("two-path", iterations=1)
+        config.update(environment="testbed", mode="run")
+        config["scenario"]["cases"] = {
+            "development": ["busy-A"],
+            "validation": ["balanced"],
+        }
+        config["evaluation_weights"] = {"busy-A": 2.0}
+        root, results = registry.launch(self.folder, config, base)
+        archive = read(root / "observations.json")
+        self.assertEqual(
+            {name for name, _ in archive["manifest"]["splits"]["development"]}, {"busy-A"}
+        )
+        self.assertEqual(
+            {name for name, _ in archive["manifest"]["splits"]["validation"]}, {"balanced"}
+        )
+        self.assertEqual(archive["evaluation_weights"], {"busy-A": 2.0})
+        self.assertEqual(evaluation.rescore(archive), results)
+        self.assertEqual(self.calls, [("development", 0.5), ("validation", 0.5)])
+
+    def test_case_weights_change_geometric_score(self):
+        def row(name, elapsed):
+            return dict(
+                name=name,
+                seed=1,
+                packets=1,
+                payload_bytes=1,
+                flows=1,
+                batches=1,
+                elapsed_ns=[elapsed],
+                mean_ns=elapsed,
+            )
+
+        ref = [row("a", 2), row("b", 2)]
+        rows = [row("a", 2), row("b", 1)]
+        self.assertAlmostEqual(
+            evaluation.batches(rows, ref)["metrics"]["combined_score"], 2**0.5
+        )
+        self.assertAlmostEqual(
+            evaluation.batches(rows, ref, weights={"a": 3, "b": 1})["metrics"][
+                "combined_score"
+            ],
+            2**0.25,
+        )
+
+    def test_case_selection_rejects_unknown_cases(self):
+        spec = read(SCENARIO_DIR / "moe.json")
+        selected = registry.filter_spec(
+            spec, {"development": ["prefill-uniform", "decode-small"]}
+        )
+        self.assertEqual(
+            [c["name"] for c in selected["cases"] if c["split"] == "development"],
+            ["prefill-uniform", "decode-small"],
+        )
+        with self.assertRaisesRegex(ValueError, "unknown development case"):
+            registry.filter_spec(
+                read(SCENARIO_DIR / "moe.json"),
+                {"development": ["not-a-case"]},
+            )
 
     def test_search_does_not_touch_validation_before_freeze(self):
         self.enterContext(patch.dict(os.environ, RSI_RUN=str(self.folder)))
 
-        def search(exp, plan, initial):
+        def search(exp, spec, initial):
             self.assertEqual(initial, self.candidate)
             development(exp, initial, lambda _: "duplicate")
             self.assertEqual(self.calls, [("development", 0.5), ("development", 0.25)])
@@ -88,7 +167,7 @@ class ExperimentTests(unittest.TestCase):
 
         results = run_experiment(
             self.exp,
-            dict(self.plan, mode="evolve"),
+            replace(self.spec, mode="evolve"),
             dict(initial=self.candidate, baseline=self.base),
             search,
         )
@@ -98,14 +177,14 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(read(self.folder / "reference.json")[0]["weight_a"], 0.5)
 
     def test_incompatible_plugins_never_execute(self):
-        for change in (
-            dict(workload="moe_ep128"),
-            dict(evaluation="batch_latency"),
-            dict(executor="missing"),
-            dict(task="cc.global.v1"),
+        for spec in (
+            replace(self.spec, scenario=ScenarioSpec("moe_ep128", SCENARIO_DIR / "moe.json")),
+            replace(self.spec, evaluation=EvaluationSpec("batch_latency")),
+            replace(self.spec, environment="missing"),
+            replace(self.spec, task="cc.global.v1"),
         ):
             with self.assertRaises(ValueError):
-                registry.assemble(self.folder, dict(self.plan, **change))
+                registry.assemble(self.folder, spec)
         self.assertFalse(self.calls)
 
     def test_score_recomputed_from_raw_batch_durations(self):
@@ -148,10 +227,10 @@ class ExperimentTests(unittest.TestCase):
     def test_evaluation_imports_no_backend_or_model(self):
         script = (
             "import sys; import network_rsi.evaluation; "
-            "assert not {'network_rsi.simulator','network_rsi.evolution','openevolve',"
+            "assert not {'network_rsi.evolution','openevolve',"
             "'network_rsi.executors'} & set(sys.modules)"
         )
-        subprocess.run([sys.executable, "-c", script], check=True, cwd=registry.HERE.parent)
+        subprocess.run([sys.executable, "-c", script], check=True, cwd=ROOT)
 
     def test_builtin_guest_retry_uses_identical_bytes_once(self):
         path = self.folder / "case"
@@ -165,7 +244,7 @@ class ExperimentTests(unittest.TestCase):
             patch.object(executors.simulator, "replay_moe", side_effect=failure) as backend,
         ):
             with self.assertRaisesRegex(RuntimeError, "Segmentation fault"):
-                executors.simulate(path, (1, 2, 3), self.folder)
+                executors.simulate(path, None, self.folder)
             self.assertEqual(backend.call_count, 2)
             self.assertEqual(backend.call_args_list[0], backend.call_args_list[1])
             self.assertTrue((path / "guest_failure.txt").exists())

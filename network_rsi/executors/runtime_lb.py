@@ -9,7 +9,6 @@ from network_rsi.scenarios.topology import GROUP, L1
 @dataclass(frozen=True)
 class Router:
     binary: bytes
-    iacc: tuple
 
     def replay(self, data, seed):
         from network_rsi.executors.guest import run_guest
@@ -26,8 +25,7 @@ class Router:
                 src, dst, _, _ = map(int, next(lines).split())
                 if src // GROUP != dst // GROUP:
                     noise.append(f"{rng.randrange(1, L1)} {int(rng.random() * (1 << 53))}\n")
-        header = "0 0 0 " + " ".join(map(str, self.iacc)) + "\n"
-        payload = header.encode() + data + "".join(noise).encode()
+        payload = b"0 0 0 " + data + "".join(noise).encode()
         return run_guest([["-2"]], moe_data=payload, controller=self.binary)[0]
 
 

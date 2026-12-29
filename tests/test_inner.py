@@ -1,12 +1,14 @@
 import json
 import os
 import unittest
-from network_rsi import evaluator, policy, simulator, metrics
+from network_rsi.algorithms import policy
+from network_rsi.evaluation import metrics
+from network_rsi.evolution.offline import example
+from network_rsi.executors import simulator, two_path
 from network_rsi.core.paths import ALGORITHM_DIR
-from network_rsi.offline import example
 
 CODE = (ALGORITHM_DIR / "initial_program.py").read_text()
-SPEC = json.loads(evaluator.SCENARIOS.read_text())
+SPEC = json.loads(two_path.SCENARIOS.read_text())
 CASE = SPEC["development"]["cases"][0]
 
 

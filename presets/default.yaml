@@ -1,0 +1,12 @@
+mode: evolve
+task: lb.global.v1
+algorithm:
+  initial: two_choice
+  baseline: random_l1
+scenario:
+  type: moe_ep128
+  spec: ../network_rsi/scenarios/moe.json
+environment: ns3
+evaluation: batch_latency
+evolution:
+  engine: adrs

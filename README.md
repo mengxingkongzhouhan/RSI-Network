@@ -2,13 +2,23 @@
 
 ## 模块化实验入口
 
+进化初始源码统一放在 [network_rsi/algorithms/](network_rsi/algorithms/)。默认命令使用内置种子，指定 YAML 时由 `algorithm.initial` 选择起点。
+
+| 任务 | 默认命令的种子 | 示例 YAML 的起点 |
+|---|---|---|
+| 完整负载均衡 | [lb-legacy.cpp](network_rsi/algorithms/lb-legacy.cpp) | 同左 |
+| 全局拥塞控制 | [ep128.cpp](network_rsi/algorithms/ep128.cpp) | 同左 |
+| 双路径权重 | [initial_program.py](network_rsi/algorithms/initial_program.py) | [balance.py](network_rsi/algorithms/balance.py) |
+| EP128 权重 | — | [balance.py](network_rsi/algorithms/balance.py) |
+| RDMA 发送端 | — | [dcqcn.cpp](network_rsi/algorithms/dcqcn.cpp) |
+
+[lb-random.cpp](network_rsi/algorithms/lb-random.cpp) 和 [trace_random.py](network_rsi/algorithms/trace_random.py) 提供随机选路对照。
+
+进化任务由 [tasks/](tasks/) 下的 YAML 定义，每份包含 `parser`、`seeds`、`evolution`（提示词模板、离线候选、代码长度、token 上限、diff 开关等）以及可选的默认实验。新增或调整同类任务只需修改配置和 [tasks/prompts/](tasks/prompts/) 模板，不需要改 `evolution/search.py`；底层 parser 通过 `formats.PARSERS` 接口注册，场景和执行后端仍由各自插件提供。
+
 [DCQCN 整算法进化报告](output/dcqcn-incast/index.html) · [进化配置](experiments/dcqcn_evolve.yaml) · [拥塞流量定义](network_rsi/scenarios/incast.json)
 
 在上面配置中使用 `cc.rdma.policy.v1` 进化完整的每 QP 发送端算法。先按 [RDMA 部署说明](docs/rdma-ep128.md) 构建带 `qp-adapter.h` 的版本。运行 `.\run.cmd --experiment experiments/dcqcn_evolve.yaml --mode run` 可在本地测量 DCQCN 种子。加速比使用原始耗时除以新耗时，开发集按耗时 80%、峰值队列 20% 的加权几何平均选优。运行 `.\run.cmd --experiment experiments/dcqcn_evolve.yaml --live` 会重新发起 3 轮付费请求。
-
-[EP128 RDMA 实测报告](output/rdma-ep128/index.html) · [部署与口径](docs/rdma-ep128.md) · [三种控制器配置](experiments/rdma_moe.yaml)
-
-已构建 Alibaba `dev/qp` 的 Windows 环境可运行 `.\run.cmd --experiment experiments/rdma_moe.yaml`。该配置比较 DCQCN、HPCC 和 TIMELY，使用独立的 `alibaba_qp` 执行器。
 
 [完整负载均衡实测报告](output/lb-full/index.html) · [逐场景与逐轮数据](output/lb-full/summary.json) · [第 10 轮入选策略](experiments/reference/balance_full.cpp)
 
@@ -17,13 +27,13 @@
 在项目根目录运行以下命令。配置引用项目内的历史冠军源码，可脱离原来的 `runs/` 目录重现对比。Windows 使用现有的 `run.cmd`，其他环境使用 `python run.py`。读取 YAML 需要 PyYAML。
 
 ```powershell
-# 原始 IACC 和历史单岛完整控制器，六个 EP128 MoE 场景
+# 双跳等分基线和历史单岛完整控制器，六个 EP128 MoE 场景
 .\run.cmd --experiment experiments/moe.yaml
 
 # 等权分流和历史双路径策略，六个场景各三个随机种子
 .\run.cmd --experiment experiments/balance.yaml
 
-# EP128 完整 C++ 运行时选路对比，固定原始 IACC
+# EP128 完整 C++ 运行时选路对比，不启用发送端调速
 .\run.cmd --experiment experiments/balance_moe.yaml
 
 # 旧的 EP128 权重函数模式
@@ -45,17 +55,28 @@
 
 最后一条仅适用于 MoE。新入口把观测存入 `observations.json`，将评分存入 `scores.json`，重评另存到 `rescore-指标名.json`。只有进化模式加 `--live` 才调用付费 API。示例将历史冠军设为进化起点，原始算法留作独立基线。
 
-[EP128 完整选路配置](experiments/balance_moe.yaml)以[旧策略的完整 C++ 迁移版](ns3/examples/lb-legacy.cpp)为起点。ADRS 默认生成整份源文件。可在 YAML 的 `evolution` 中指定 `diff_based_evolution: true` 使用 OpenEvolve 原生补丁。两种模式都能改变整个策略。候选可自行选择路径、维护状态、分别决定 Dispatch 与 Combine 的路由。组内直连、本地计算、Expert 选择和 IACC 固定。[接口与限制](docs/architecture.zh-CN.md#完整负载均衡策略)。
+实验 YAML 可以用 `scenario.cases` 选择实际参与的场景，`algorithm.baseline` 选择对照算法；不写 `cases` 时使用 `scenario.spec` 中该 split 的全部场景。例如只跑两个开发场景和一个验证场景：
 
-参见[模块接口、可用配置和扩展方式](docs/architecture.zh-CN.md)。[MoE 示例](experiments/moe.yaml)和[双路径示例](experiments/balance.yaml)共用一套编排器。旧命令仍支持原有报告格式，原单独的拓扑探测和双链路 IACC 诊断也可继续使用。
+```yaml
+scenario:
+  type: moe_ep128
+  spec: ../network_rsi/scenarios/moe.json
+  cases:
+    development: [prefill-uniform, prefill-hot]
+    validation: [prefill-rotating]
+```
+
+场景集合改变后，综合分只在这个集合内可比；每个场景的得分仍按基线与候选的耗时比计算。默认等权取几何平均，也可以用 `evaluation_weights` 给场景设置正权重，未列出的场景默认为 1，例如 `evaluation_weights: {prefill-uniform: 2, prefill-hot: 1}`。权重随归档保存，`--rescore` 会沿用。
+
+[EP128 完整选路配置](experiments/balance_moe.yaml)以[旧策略的完整 C++ 迁移版](network_rsi/algorithms/lb-legacy.cpp)为起点。ADRS 默认生成整份源文件。可在 YAML 的 `evolution` 中指定 `diff_based_evolution: true` 使用 OpenEvolve 原生补丁。两种模式都能改变整个策略。候选可自行选择路径、维护状态、分别决定 Dispatch 与 Combine 的路由。组内直连、本地计算和 Expert 选择固定；负载均衡回放不启用发送端调速。[接口与限制](docs/architecture.zh-CN.md#完整负载均衡策略)。
+
+参见[模块接口、可用配置和扩展方式](docs/architecture.zh-CN.md)。[MoE 示例](experiments/moe.yaml)和[双路径示例](experiments/balance.yaml)共用一套编排器。单独的拓扑探测也可继续使用。
 
 旧版 EP128 权重函数的 10 轮搜索和三组随机种子实测见[交互报告](output/lb-ep128/index.html)与[逐场景数据](output/lb-ep128/summary.json)。配置中 `algorithm.candidates` 只用于对比，进化从 `algorithm.initial` 开始。
 
-两组原有示例的实测值、历史结果核对与已知差异见[重构回归报告](output/modular-regression.md)。
-
 ## 既有实验
 
-本项目在现有 ADRS 的 OpenEvolve 上搜索双路径按流分配策略，或在 136 节点的 MoE 网络上以 IACC 为初代进化整个拥塞控制程序。每个通过校验且未重复的候选经过 ns-3 离散事件仿真，评分回传给 OpenEvolve。开发集选出策略后，冻结参数并在验证集上复测。
+本项目在现有 ADRS 的 OpenEvolve 上搜索双路径按流分配策略，或在 136 节点的 MoE 网络上以 ep128 控制器为初代进化整个拥塞控制程序。每个通过校验且未重复的候选经过 ns-3 离散事件仿真，评分回传给 OpenEvolve。开发集选出策略后，冻结程序并在验证集上复测。
 
 ## 两层 400 Gb/s 拓扑
 
@@ -68,7 +89,7 @@
 
 16 个组各有 28 条组内链路，共 448 条。另有 1,024 条 L0 与 L1 之间的链路。不同组的 L0 节点间没有直连，跨组可经任一 L1 转发。L1 之间没有链路。
 
-`ns3/l0-l1.h` 中的 `fabric::Topology` 创建物理拓扑，`egress(src, dst, via)` 选择组内直连端口或指定的 L1 上联端口。独立探测场景在各组内发 896 个单跳包，再从每个 L0 经 8 个 L1 分别转发到下一组的对应节点，共 1,024 个双跳包。每个方向各使用一次，逐端口核对带宽、接线和到达时刻。探测默认传播时延和转发处理时延为 0，每包含 PPP 头共 1,000 字节，单跳串行发送耗时 20 ns。此场景用于验证物理连接，下文的 MoE 回放与 IACC 进化也使用这套拓扑。
+`ns3/l0-l1.h` 中的 `fabric::Topology` 创建物理拓扑，`egress(src, dst, via)` 选择组内直连端口或指定的 L1 上联端口。独立探测场景在各组内发 896 个单跳包，再从每个 L0 经 8 个 L1 分别转发到下一组的对应节点，共 1,024 个双跳包。每个方向各使用一次，逐端口核对带宽、接线和到达时刻。探测默认传播时延和转发处理时延为 0，每包含 PPP 头共 1,000 字节，单跳串行发送耗时 20 ns。此场景用于验证物理连接，下文的 MoE 回放与拥塞控制进化也使用这套拓扑。
 
 结果写入 `runs/<时间>-topology/`。打开 `topology.html` 可切换分组、点击节点查看端口对应关系。`links.csv` 的每一行列出一条物理链路的两端和单向速率。`topology.json` 保存探测统计与邻接表，`peers[i][p]` 为节点 i 的端口 p 实际连接的对端节点编号，其中 128 至 135 代表 L1-0 至 L1-7。
 
@@ -90,14 +111,14 @@
 
 ## 在 MoE 拓扑上用 ADRS 进化整个拥塞控制算法
 
-`--moe-evolve` 默认将一份完整的 C++17 控制器作为一个个体。初代 `initial.cpp` 由 [原始 IACC](ns3/iacc.h) 和[接口适配代码](ns3/seed-adapter.inc) 合成，模型能看到并重写整个实现。每轮只对完整程序打一次综合分。可以直接从全网状态分配速率，也可以发明自己的分组、优先级、历史预测和调度流程。原始 IACC 的容量估计、Group 选择、带宽让渡和加权分配均可删除。
+`--moe-evolve` 默认将一份完整的 C++17 控制器作为一个个体。初代 `initial.cpp` 直接读取 [ep128 控制器](network_rsi/algorithms/ep128.cpp)，其中包含完整的策略实现。模型能看到并重写整个实现。每轮只对完整程序打一次综合分。可以直接从全网状态分配速率，也可以发明自己的分组、优先级、历史预测和调度流程。
 
 ```powershell
 .\run.cmd --moe-evolve --iterations 3
 .\run.cmd --moe-evolve --live --iterations 10
 ```
 
-第一条离线验证框架，依次使用[双跳等分](ns3/examples/direct.cpp)、[队列历史与动态刷新](ns3/examples/pressure.cpp)、[剩余带宽再分配](ns3/examples/residual.cpp)三份预置程序。第二条会调用 DeepSeek 官方 API 并计费。优先读取进程变量 `DEEPSEEK_API_KEY`，其次读取 `ADRS_HOME/deepseek.yaml` 中指向官方地址的凭据，缺失时在终端隐藏输入。模型收到任务、候选代码、编译或运行错误及开发指标。验证结果留在本机。完整源码的 token 用量可能高于原参数模式。
+第一条离线验证框架，依次使用[双跳等分](ns3/examples/direct.cpp)、[队列历史与动态刷新](ns3/examples/pressure.cpp)、[剩余带宽再分配](ns3/examples/residual.cpp)三份预置程序。第二条会调用 DeepSeek 官方 API 并计费。优先读取进程变量 `DEEPSEEK_API_KEY`，其次读取本项目 `.local/deepseek.yaml` 中指向官方地址的凭据，缺失时在终端隐藏输入。模型收到任务、候选代码、编译或运行错误及开发指标。验证结果留在本机。完整源码的 token 用量可能高于短公式任务。
 
 ### 三岛整程序搜索
 
@@ -105,85 +126,47 @@
 .\run.cmd --moe-evolve --three-islands --live --iterations 50
 ```
 
-上面的命令会调用真实 DeepSeek API 并计费。50 轮为三个岛合计的提案预算，初始 IACC 的评测和迁移副本不占预算。不加 `--three-islands` 仍为单岛。三岛配置使用总种群上限 100、档案上限 40、探索比例 0.3、利用比例 0.6。每个候选仍可重写整个 C++ 控制器。
+上面的命令会调用真实 DeepSeek API 并计费。50 轮为三个岛合计的提案预算，初代控制器的评测和迁移副本不占预算。不加 `--three-islands` 仍为单岛。三岛配置使用总种群上限 100、档案上限 40、探索比例 0.3、利用比例 0.6。每个候选仍可重写整个 C++ 控制器。
 
 沿用 ADRS 的岛屿调度。当三个岛中最大的代数比上次迁移时增加 5，触发一次环形迁移。每个岛按开发分数取前 20%（向下取整，至少一个），跳过已迁入的副本，将其余入选程序复制给左右邻岛。迁移不会重新请求模型。代数计数、入库岛和父程序所属岛可能不同，详见每轮 `checkpoints/checkpoint_N/metadata.json` 和 `programs/*.json`。各岛共享档案，模型也能看到最近 12 条全局开发反馈。
 
 ### 策略接口和约束
 
-每个场景独立构造一个 `struct Policy`，实现 `void decide(const Snapshot& s, Decision& d)`，成员变量可保存跨决策状态。实际定义见 [policy-api.h](ns3/policy-api.h) 和 [模型提示词](network_rsi/evolution/prompts.py)。使用 ASCII C++，标准容器和数学头文件由 [worker](ns3/policy-worker.cpp) 预先引入，禁止自定义预处理指令、汇编和外部 I/O。每轮完整替换，校验器会拒绝与已通过程序仅在空白、注释或普通十进制数值上有区别的提案，文本检查不能证明语义不同。
+每个场景独立构造一个 `struct Policy`，实现 `void decide(const Snapshot& s, Decision& d)`，成员变量可保存跨决策状态。实际定义见 [policy-api.h](ns3/policy-api.h)；任务提示模板见 [controller.txt](tasks/prompts/controller.txt)，对应的任务配置见 [cc.global.v1.yaml](tasks/cc.global.v1.yaml)。使用 ASCII C++，标准容器和数学头文件由 [worker](ns3/policy-worker.cpp) 预先引入，禁止自定义预处理指令、汇编和外部 I/O。每轮完整替换，校验器会拒绝与已通过程序仅在空白、注释或普通十进制数值上有区别的提案，文本检查不能证明语义不同。
 
 - `s.ports` 提供每个方向的实测发送速率、队列比特数和最近一次有效反馈时间。时间单位为秒，速率为 bit/s，字段名带 Ns 的时间为纳秒。
 - `s.flows` 提供所有活跃 QP 的稳定 ID、源宿、两跳端口、组、就绪时刻、未发送和未确认包数、当前速率等。组编号仍按批次和通信阶段合成，专家就绪状态取自仿真器。策略可以忽略组编号。
 - `d.grants[i].rate` 对未发完的 QP 至少为 1 bit/s，已发完的填 0，且不得超过单流上限或任何一跳的物理总容量。首包额度 `firstCredit` 取 0 到 1，1 表示获得第一次授权即可入队，真实物理端口仍按 400 Gb/s 串行发送。
 - `d.refresh` 设定 ACK 刷新最短间隔（0.2 到 100 μs），新需求也会触发重算。`d.combineDelayNs` 设定后续回传合并等待上限（0 到 5000 ns）。拓扑、路径、流量、物理排队、ACK、计算依赖及评价器固定。
-- 当前整程序模式使用 Windows 上的 Zig 交叉编译和无网络、无持久盘的 Linux QEMU 客体。旧环境先用 `python tools/build_windows.py` 重建并取消 `NS3_BINARY` 覆盖。候选可执行文件只在客体内的独立低权限进程运行，使用限时、限内存和二进制管道。宿主负责源码检查与编译，不能将此视为对恶意编译输入的完整沙箱。原生 Linux 入口仍支持参数模式。
+- 当前整程序模式使用 Windows 上的 Zig 交叉编译和无网络、无持久盘的 Linux QEMU 客体。旧环境先用 `python tools/build_windows.py` 重建并取消 `NS3_BINARY` 覆盖。候选可执行文件只在客体内的独立低权限进程运行，使用限时、限内存和二进制管道。宿主负责源码检查与编译，不能将此视为对恶意编译输入的完整沙箱。原生 Linux 入口可运行回放和选路对比，但不能编译新的完整控制器。
 
 ### 评分与复测
 
-从批次释放到最后一次计算或回传完成计时。先求每个场景的平均耗时，再对四个开发场景的“原始 IACC 耗时 ÷ 候选耗时”取等权几何平均，越高越好。同分保留较早结果。选定后用两个独立场景对比原始、胜出和不限速三种策略。报告中的相对耗时变化为得分的倒数减 1。宿主计算开销另行记录，不计入仿真时间。
+从批次释放到最后一次计算或回传完成计时。先求每个场景的平均耗时，再对四个开发场景的“基线耗时 ÷ 候选耗时”取等权几何平均，越高越好。同分保留较早结果。选定后复测基线和胜出策略的验证集表现。得分的倒数减 1 为相对耗时变化。宿主计算开销另行记录，不计入仿真时间。
 
-输出位于 `runs/<时间>-moe-controller-{offline,deepseek}/`。查看 `report.html` 和 `rounds.csv`。每轮源码存入 `programs/`，选中程序为 `frozen.cpp`。原始回复位于 `responses.jsonl`，详细记录见 `trials/`、`sim/` 和 `validation/`。以下命令在当前默认数据集上本地复测。
+输出位于 `runs/<时间>-{offline,deepseek}-cc.global.v1/`。查看 `observations.json` 和 `scores.json`；每轮记录在 `trials/`，选中程序为 `frozen.cpp`。原始回复位于 `responses.jsonl`，详细记录见 `sim/`。以下命令在当前默认数据集上本地复测。
 
 ```powershell
-$run = Get-ChildItem .\runs -Directory -Filter '*-moe-controller-*' | Where-Object { Test-Path (Join-Path $_.FullName 'frozen.cpp') } | Sort-Object Name -Descending | Select-Object -First 1
+$run = Get-ChildItem .\runs -Directory -Filter '*-cc.global.v1' | Where-Object { Test-Path (Join-Path $_.FullName 'frozen.cpp') } | Sort-Object Name -Descending | Select-Object -First 1
 .\run.cmd --moe-evaluate (Join-Path $run.FullName 'frozen.cpp')
 ```
-
-原六参数搜索保留在 `--moe-evolve --params-only`，输出仍为 `frozen.py`。可用 `.\run.cmd --moe-evaluate .\network_rsi\algorithms\iacc_seed.py` 回放初始参数。单独运行 `--moe` 是不限速对照。
-
-## IACC 推理感知拥塞控制基线
-
-按论文 *Inference-Aware Congestion Control for Distributed MoE Inference*（arXiv:2611.32083v1）实现的独立速率控制实验。它复用本项目的双链路 ns-3 后端，固定每条流的路径，在传输过程中调整各队列对（QP）的发包速率。原来的 ADRS 搜索仍优化静态分流概率，两种实验的指标分开记录。
-
-本机已重建仿真程序。其他机器如果使用旧程序，请按下文先重建一次。
-
-```powershell
-.\run.cmd --iacc
-# 使用自己的负载或参数文件
-.\run.cmd --iacc .\network_rsi\scenarios\iacc.json
-```
-
-每次在 `runs/<时间>-iacc/iacc-results.json` 保存完整配置和逐场景结果。按配置中的消费端顺序编号，从 0 开始。消费端的最后一份输入到达时刻记为 F，前序计算就绪时刻记为 R。下一阶段最早开始时刻为 max(R,F)，等待时间为 max(0,F−R)。终端打印每个场景的消费端平均等待时间和最晚开始时刻，单位均为微秒。JSON 另含各 QP 首次刷新时的目标速率、链路最低预算、遥测样本数、刷新次数和收发确认计数。
-
-| 默认场景 | 主要检查内容 |
-| --- | --- |
-| figure-1 | 参考论文图 1。两组分别发送 60 和 40 包，A 已就绪，B 在 12 ms 就绪。首次分配从 48/48 变成 72/24 Mb/s |
-| slack-donation | 有余量的组继续让出带宽，保留初始份额的下限 |
-| two-links | 同一集合通信组横跨两条链路，在同一竞争连通分量内协调优先级 |
-| skew-and-cap | 组内 QP 工作量和消费端就绪时刻不同，一个 QP 受 32 Mb/s 端点上限约束 |
-
-**算法与对照**　`ns3/iacc.h` 用设备发送速率和队列占用计算链路预算（式 6、7），按未发送及未确认的线上比特数估算排空时间，结合受阻消费端数量选择优先组，按计算余量重新分配预算（算法 1）。组内按剩余数据量和阻塞情况加权，触及端点上限的 QP 先冻结，再分配其余份额（算法 2）。`ns3/iacc-scenario.h` 在确认事件中刷新绝对速率，刷新间沿用上次结果（算法 3 的简化实现）。等分对照使用完全相同的链路预算、反馈、端点约束与负载，先在链路上等分给活跃组，再在组内等权分给 QP。
-
-**修改配置**　`network_rsi/scenarios/iacc.json` 中两条有向链路按 0、1 编号。`capacity_mbps` 和 `delay_us` 为各自的容量和单程时延。每个消费端指定集合通信组 `group`、前序计算就绪时刻 `ready_us` 和必需输入 `inputs`。每份输入是一个 QP，指定链路 `link`、包数 `packets` 和可选端点上限 `limit_mbps`（默认链路容量）。每个场景支持 1 至 32 个 QP。默认参数为本项目的实验取值。
-
-| 参数 | 默认值 | 含义 |
-| --- | ---: | --- |
-| alpha | 3 | 优先组相对权重 |
-| beta | 2 | 非阻塞 QP 的权重除数 |
-| rho | 0.2 | 让出带宽后保留的初始份额比例下限 |
-| eta | 1 | 可分配的有效链路容量比例 |
-| guard_us | 20 | 计算余量的保护间隔（μs） |
-| refresh_us | 40 | 相邻两次速率刷新的最短间隔（μs） |
-
-**仿真边界**　所有 QP 在 0 时刻以端点上限启动，每包载荷 1200 字节，另计 PPP 头 2 字节。每条 QP 只经过一条链路。发送设备在开始串行发送时采样队列和累计发送量，接收端收到包后经一次反向传播时延触发模拟 ACK。观测有效期 1 ms，排空时间窗取 100 μs 与四倍基础 RTT 中较大者。队列上限 512 包，溢出即报错，避免以丢包换取更短完成时间。实验未建模真实 RDMA/INT 报文、重传、动态请求到达或 GPU 执行队列。预设就绪时刻用于模拟计算重叠，等待时间不能直接当作论文中的 TTFT、TPOT，也不能据此推断相对 HPCC 的收益。
 
 ## 本机直接运行双路径 ADRS
 
 在 PowerShell 中执行以下命令。当前机器已经构建好仿真环境。
 
 ```powershell
-cd D:\code\RSI-Network
+cd RSI-Network
 .\run.cmd --two-path
 ```
 
-默认使用本机回环地址的临时 HTTP 服务，依次提供三个固定公式，分别按容量、剩余容量、分流后剩余容量相等的原则分流。OpenEvolve 和 ns-3 均实际运行。无需 API Key，也不会调用云端。上游 ADRS 的客户端即使接入离线服务也会打印 DeepSeek Debug，以启动时的 offline 标志和 summary.json 的 mode 为准。默认三轮，离线最多三轮。
+默认使用本机回环地址的临时 HTTP 服务，依次提供三个固定公式，分别按容量、剩余容量、分流后剩余容量相等的原则分流。OpenEvolve 和 ns-3 均实际运行。无需 API Key，也不会调用云端。上游 ADRS 的客户端即使接入离线服务也会打印 DeepSeek Debug，以启动时的 offline 标志和 settings.json 的 mode 为准。默认三轮，离线最多三轮。
 
-打开最近一次的报告：
+打开最近一次的运行结果：
 
 ```powershell
-$run = Get-ChildItem .\runs -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'report.html') } | Sort-Object Name -Descending | Select-Object -First 1
-Invoke-Item (Join-Path $run.FullName 'report.html')
+$run = Get-ChildItem .\runs -Directory -Filter '*-lb.weight.v1' | Sort-Object Name -Descending | Select-Object -First 1
+Get-Content (Join-Path $run.FullName 'scores.json')
 ```
 
 ### 启用 DeepSeek 生成候选（按 API 使用量计费）
@@ -199,23 +182,26 @@ Invoke-Item (Join-Path $run.FullName 'report.html')
 ```powershell
 .\run.cmd --evaluate .\network_rsi\algorithms\initial_program.py
 $env:TEST_NS3 = '1'
-python -X utf8 -m unittest discover -s tests -v
+$env:TEST_ADRS = '1'
+.\.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests -v
 ```
 
 ## 结构与数据流
 
 ```text
 run.py / run.cmd                解析命令行，启动实验或离线重评
-experiments/                    YAML 实验配置与参考算法
+openevolve/                     内置 ADRS 进化引擎，含种群管理、采样与工作进程
+tasks/                          算法任务：接口、parser、提示词、种子、限制
+environments/                   运行环境定义（ns3、alibaba_qp，后续可接真实网络）
+presets/                        CLI 默认实验模板
+experiments/                    YAML 实验配置
 network_rsi/
-  core/                         实验接口、执行顺序、模块注册与路径解析
+  core/                         类型化配置、插件目录、执行器、归档与核心生命周期
   algorithms/                   算法解析、种子、源码检查与 C++ 编译
   scenarios/                    双路径、MoE、Incast、拓扑和场景文件
   executors/                    原生 ns-3、Alibaba QP 与 QEMU 运行环境
   evaluation/                   评分函数和历史观测重评
   evolution/                    ADRS 搜索、模型配置、回调和历史反馈
-  reports/                      双路径与 MoE 报告生成
-  legacy/                       旧命令入口与旧模块导入兼容
 ns3/                            C++ 场景、策略接口和示例程序
 tools/                          构建脚本与 Windows 依赖哈希
 tests/                          策略、指标和仿真回归测试
@@ -223,7 +209,7 @@ runs/                           运行记录，Git 忽略
 .local/                         本机编译依赖与虚拟机，Git 忽略
 ```
 
-从 [core/registry.py](network_rsi/core/registry.py) 的 `launch()` 和 [core/experiment.py](network_rsi/core/experiment.py) 的 `run_experiment()` 可以跟踪一次实验。新代码使用子包路径，例如 `from network_rsi.executors import qp_backend`。旧的 Python 模块导入、按文件名加载的 ADRS 回调、命令行和 YAML 中原有的内置场景与种子路径仍可使用。直接用文件系统读取配置或源码的脚本请更新路径，例如 `network_rsi/scenarios/moe.json`、`network_rsi/algorithms/iacc_seed.py` 和 `network_rsi/evolution/config.yaml`。
+一次实验的入口是 `ExperimentSpec`（[core/specs.py](network_rsi/core/specs.py)），由 `parse_experiment()` 从 YAML 生成；[core/catalog.py](network_rsi/core/catalog.py) 负责把任务名解析到算法解析器、场景和运行环境；[core/runner.py](network_rsi/core/runner.py) 的 `ExperimentRunner` 控制 baseline、候选、阶段和冻结 winner；[core/experiment.py](network_rsi/core/experiment.py) 负责单次执行与生命周期；[core/archive.py](network_rsi/core/archive.py) 统一写入运行归档；评分在 [evaluation/objectives.py](network_rsi/evaluation/objectives.py)。[core/registry.py](network_rsi/core/registry.py) 只是保留旧 import 位置的薄门面。
 
 ### 双路径公式搜索
 
@@ -235,7 +221,7 @@ runs/                           运行记录，Git 忽略
 - 每次实验单独去重，等权基线也参与。结构指纹忽略空白、注释、局部变量改名和等值数字写法。它不判断任意两个表达式是否数学等价。仅在有限场景上输出相同的不同公式仍可参评。
 - 重复或非法候选占用本轮，记零分并跳过 ns-3。下一次请求会附上最近的拒绝原因，重复时还会提示原策略与原分数。成功后清除上一条提示。不会为此额外发起模型请求。最后一轮的原因保存在记录中。
 - 当前使用单个评估进程和完整函数生成。ADRS 可能预排父代，因此在模型请求发出前读取本次实验的最新开发记录。独立验证和单独复评不使用去重结果。
-- 查看 `trials/` 中的 `rejection` 和 `duplicate_of`，或打开报告的“跳过仿真的候选”。`summary.json` 中 `valid_children`、`duplicate_children`、`rejected_children` 分别统计实测的新候选、重复候选与其他被拒候选。
+- 查看 `trials/` 中的 `rejection` 和 `duplicate_of`；`search.json` 的 `valid_children` 记录有效子代数。
 
 在安装了本机 ADRS 依赖的 Python 环境中同时设置 `TEST_ADRS=1` 和 `TEST_NS3=1`，再运行上面的测试命令即可覆盖请求反馈和真实仿真。测试不会调用付费 API。
 
@@ -249,31 +235,33 @@ runs/                           运行记录，Git 忽略
 
 ## 结果和追踪
 
-每次独立创建 runs/日期时间-模式/。report.html 为汇总报告，observations.csv 为逐场景数据。trials/ 保存每个候选源码、分数和原始包计数。checkpoints/ 是 OpenEvolve 检查点，best/best_program.py 为开发集最优程序。validation.json 包含冻结后的基线及最优策略复测数据。summary.json 记录实验模式、得分与有效候选数。配置和场景文件会复制到结果目录。
+每次实验独立创建 `runs/<时间>-<模式>-<任务>/`。`settings.json` 和 `experiment.json` 保存配置与计划，`manifest.json` 保存输入哈希与分组，`observations.json` 保存原始观测、源码哈希和执行计时，`scores.json` 保存评分。进化模式另有 `trials/`、`search.json`、`checkpoints/`、`best/` 以及冻结的 `frozen.cpp` 或 `frozen.py`。
 
-本机离线验收覆盖 54 次仿真，即开发集 4 个策略 × 3 场景 × 3 种子，以及验证集 2 个策略 × 3 场景 × 3 种子。两次完整运行的 observations.csv 内容相同。结果仅代表预设候选与这组负载，不能推断真实网络性能或大模型优化能力。
+本机离线验收覆盖 54 次仿真，即开发集 4 个策略 × 3 场景 × 3 种子，以及验证集 2 个策略 × 3 场景 × 3 种子。结果仅代表预设候选与这组负载，不能推断真实网络性能或大模型优化能力。
 
 ## 在其他环境重建
 
-仓库使用本地已有的 ADRS 变体。默认查找同级 ADRS-main 的 openevolve/，也可用 ADRS_HOME 指定其根目录。上游代码及模型密钥均未复制到仓库。Windows 启动器优先使用 ADRS 的 .venv。Python 推荐 3.12。
+仓库已内置 [ADRS 版 OpenEvolve](openevolve/README.md)，推荐 Python 3.12。只需安装 [requirements.txt](requirements.txt) 中的运行依赖，无需单独安装进化引擎。Windows 启动器优先使用项目自己的 `.venv`，找不到时使用 PATH 中的 Python。
 
 **Windows x64** 使用独立 Linux 来宾系统。已在当前机器配置好 .local/guest/，无需 WSL、管理员权限或系统配置变更。每批次由 QEMU 以软件模拟方式启动一次，无网卡、共享文件夹或持久磁盘。Linux 客户机只接收校验过的数字列表。本地构建的原生 Windows ns-3.44 程序受到系统应用控制限制，本项目验收实际使用 Debian 12 的 ns-3.37。
 
 修改 C++ 后，或在另一台 Windows 机器首次安装时，用 Python 3.12、7-Zip 与系统 tar 运行以下命令：
 
 ```powershell
-python tools\build_windows.py
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe tools\build_windows.py
 .\run.cmd
 ```
 
 构建器使用 tools/windows-lock.json 锁定的 QEMU、Zig、Linux 内核和 Debian 依赖。首次运行需联网下载数百 MB，建议预留 2 GB。上游若移除某版本或替换内核，需核对来源并更新版本锁，构建器会拒绝不匹配的文件。当前主机用已校验的本机缓存复建。克隆仓库不会自动携带 .local/。
 
-**Linux / WSL** 可直接用系统 ns-3。Debian 12 可安装 g++、pkg-config、libns3-dev、libgsl-dev、python3-dev、python3-venv。先设置 ADRS_HOME，进入本项目目录：
+**Linux / WSL** 可直接用系统 ns-3。Debian 12 可安装 g++、pkg-config、libns3-dev、libgsl-dev、python3-dev、python3-venv。进入本项目目录后执行以下命令。
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e "$ADRS_HOME"
+python -m pip install -r requirements.txt
 bash tools/build_linux.sh
 python run.py --two-path
 ```
