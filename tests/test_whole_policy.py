@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from network_rsi import moe, moe_evaluator as ev, moe_search, whole_evaluator as whole
 from network_rsi import whole_policy as cc, feedback
+from network_rsi.core.paths import ALGORITHM_DIR
 from network_rsi.simulator import engine, VM
 
 
@@ -77,7 +78,7 @@ class WholePolicyTests(unittest.TestCase):
         case=spec.pop("cases")[0]
         path=self.root/case["name"]
         moe.generate(path,{**spec,**case,"tokens_per_rank":2,"releases_ns":[0,200]})
-        builtin=ev.parse((moe.DEFAULT.parent/"iacc_seed.py").read_text())
+        builtin=ev.parse((ALGORITHM_DIR / "iacc_seed.py").read_text())
         reference=ev.simulate(path,builtin,self.root/"ref")
         self.assertEqual(reference,ev.simulate(path,cc.compile_policy(cc.seed()),self.root/"seed"))
         # All flows using their own line rate oversubscribe at least one shared port.

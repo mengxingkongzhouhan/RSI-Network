@@ -5,7 +5,7 @@ algorithm:
   baseline: ../ns3/examples/dcqcn.cpp
 scenario:
   type: incast_ep128
-  spec: ../network_rsi/incast.json
+  spec: ../network_rsi/scenarios/incast.json
 executor: alibaba_qp
 evaluation: incast_latency
 evolution:

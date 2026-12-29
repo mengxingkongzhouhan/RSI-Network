@@ -7,10 +7,11 @@ import unittest
 from unittest.mock import patch
 
 from network_rsi import evaluator, feedback, policy
+from network_rsi.core.paths import ALGORITHM_DIR, PACKAGE
 from network_rsi.offline import example
 
 
-BASE = (evaluator.HERE / "initial_program.py").read_text(encoding="utf8")
+BASE = (ALGORITHM_DIR / "initial_program.py").read_text(encoding="utf8")
 
 
 def simulated(jobs):
@@ -40,7 +41,7 @@ class FeedbackTests(unittest.TestCase):
         self.backend.assert_not_called()
         self.assertEqual(self.submit(limit)["valid"], 1)
         self.assertEqual(feedback.latest_feedback(), "")
-        self.assertIn("300 AST nodes", (evaluator.HERE / "config.yaml").read_text())
+        self.assertIn("300 AST nodes", (PACKAGE / "evolution/config.yaml").read_text())
 
     def test_deduplicate_baseline_and_renamed_locals(self):
         self.submit(BASE)

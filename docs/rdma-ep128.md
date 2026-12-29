@@ -47,21 +47,21 @@ $env:TEST_QP = "1"
 
 | 模块 | 接口和文件 | 责任 |
 |---|---|---|
-| 算法 | `cc.rdma.v1`，`network_rsi/algorithms.py` | 解析固定协议名。实际控制器由分支的 `rdma-congestion-ops.cc` 实现，模式 1、3、7 对应 MellanoxDcqcn、Hpcc、Timely |
-| 场景 | `moe_ep128`，`scenarios.py` 和 `moe.py` | 固定 Top-2 路由、流量、计算时长、发布时刻和种子，归档文件哈希 |
-| 执行 | `alibaba_qp`，`qp_backend.py` 和 `ns3/qp-sim.cc` | 建网、回放、逐包处理和采集观测，校验数据、路径、ACK 和完成状态 |
-| 评估 | `batch_latency`，`evaluation.py` | 按场景计算 DCQCN 平均时延除以候选平均时延，再取几何平均。大于 1 表示加速。也能离线改用最慢批次 |
-| 进化 | `evolution.py` | 本配置为固定比较，无模型调用。独立的 `cc.rdma.policy.v1` 接口支持 ADRS 整算法生成 |
+| 算法 | `cc.rdma.v1`，`network_rsi/algorithms/formats.py` | 解析固定协议名。实际控制器由分支的 `rdma-congestion-ops.cc` 实现，模式 1、3、7 对应 MellanoxDcqcn、Hpcc、Timely |
+| 场景 | `moe_ep128`，`scenarios/catalog.py` 和 `scenarios/moe.py` | 固定 Top-2 路由、流量、计算时长、发布时刻和种子，归档文件哈希 |
+| 执行 | `alibaba_qp`，`executors/qp_backend.py` 和 `ns3/qp-sim.cc` | 建网、回放、逐包处理和采集观测，校验数据、路径、ACK 和完成状态 |
+| 评估 | `batch_latency`，`evaluation/objectives.py` | 按场景计算 DCQCN 平均时延除以候选平均时延，再取几何平均。大于 1 表示加速。也能离线改用最慢批次 |
+| 进化 | `evolution/search.py` | 本配置为固定比较，无模型调用。独立的 `cc.rdma.policy.v1` 接口支持 ADRS 整算法生成 |
 
 ## DCQCN 全算法进化
 
-[进化实验](../experiments/dcqcn_evolve.yaml) 使用 [独立的 Incast 流量](../network_rsi/incast.json)。[种子](../ns3/examples/dcqcn.cpp) 在独立进程中执行，使用 [事件接口](../ns3/rdma-api.h) 与 [仿真适配器](../ns3/qp-adapter.h) 交互。在 96 对 1 的测试中，可编辑种子与内置算法的逐字段输出一致。
+[进化实验](../experiments/dcqcn_evolve.yaml) 使用 [独立的 Incast 流量](../network_rsi/scenarios/incast.json)。[种子](../ns3/examples/dcqcn.cpp) 在独立进程中执行，使用 [事件接口](../ns3/rdma-api.h) 与 [仿真适配器](../ns3/qp-adapter.h) 交互。在 96 对 1 的测试中，可编辑种子与内置算法的逐字段输出一致。
 
 各发送端同时经同一台 L1 发往节点 127，计算 1 μs 后原路回传。开发集使用 96 对 1 和 64 对 1，每源分别发出 512 KiB 和 192 KiB。验证集使用 80、112、32 个源，每源分别为 320、384、256 KiB。进化时只向模型提供开发集结果。每次可以替换整个 Policy，包括启动、状态、ACK 与拥塞反馈处理、三路单次定时器、降速和恢复。调度器、接收端及交换机保持固定。
 
 在 3 岛共享总预算的实验中，按全局轮次触发 ADRS 环形迁移。首个实验由最初计划的 10 轮缩短至 3 轮，未触发第 5 轮迁移。保留初始计划以供审计，实际轮次见实验包的 `search.json`。第 3 轮沿用停止前已返回的模型代码，完成本地仿真后按开发集分数选优。报告同时列出最佳新候选与种子的验证结果。
 
-`registry.py` 只组合兼容接口。运行目录中的 `baseline`、`initial`、`timely` 分别指 DCQCN、HPCC、TIMELY。每个场景的 `sim/<标签>/<分组>/<场景>/` 下有 `timed_flows.csv`、`expert_times.csv`、`batches.csv` 和 `replay.json`。完整实验有 4 个开发场景、2 个验证场景，共 24 个批次，每个算法单独回放一次。
+`core/registry.py` 只组合兼容接口。运行目录中的 `baseline`、`initial`、`timely` 分别指 DCQCN、HPCC、TIMELY。每个场景的 `sim/<标签>/<分组>/<场景>/` 下有 `timed_flows.csv`、`expert_times.csv`、`batches.csv` 和 `replay.json`。完整实验有 4 个开发场景、2 个验证场景，共 24 个批次，每个算法单独回放一次。
 
 ## 拓扑、时序与统计
 

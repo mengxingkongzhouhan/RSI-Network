@@ -6,7 +6,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from network_rsi.algorithms import RDMA_MODES
 from network_rsi.core import save
-from network_rsi.qp_backend import check, image, run_case
+from network_rsi.executors.qp_backend import check, image, run_case
 
 
 def incast():

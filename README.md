@@ -2,7 +2,7 @@
 
 ## 模块化实验入口
 
-[DCQCN 整算法进化报告](output/dcqcn-incast/index.html) · [进化配置](experiments/dcqcn_evolve.yaml) · [拥塞流量定义](network_rsi/incast.json)
+[DCQCN 整算法进化报告](output/dcqcn-incast/index.html) · [进化配置](experiments/dcqcn_evolve.yaml) · [拥塞流量定义](network_rsi/scenarios/incast.json)
 
 在上面配置中使用 `cc.rdma.policy.v1` 进化完整的每 QP 发送端算法。先按 [RDMA 部署说明](docs/rdma-ep128.md) 构建带 `qp-adapter.h` 的版本。运行 `.\run.cmd --experiment experiments/dcqcn_evolve.yaml --mode run` 可在本地测量 DCQCN 种子。加速比使用原始耗时除以新耗时，开发集按耗时 80%、峰值队列 20% 的加权几何平均选优。运行 `.\run.cmd --experiment experiments/dcqcn_evolve.yaml --live` 会重新发起 3 轮付费请求。
 
@@ -76,17 +76,17 @@
 
 [默认数据集与回放结果](data/moe-ep128-v1.zip) 解压到 `data` 后，可以直接读取 `data/moe/summary.csv`，或运行 `.\run.cmd --moe-replay .\data\moe\prefill-hot` 复评单个场景。
 
-在上述 L0/L1 拓扑上模拟 128 个专家的 Top-2 路由，每个节点承载一个专家。六组负载覆盖均匀分发、专家热点、组内局部性、小批解码、轮换热点与突发解码。四组开发场景和两组验证场景使用不同种子。流量为人工构造，负载规模和计算延迟可在 [moe.json](network_rsi/moe.json) 修改。
+在上述 L0/L1 拓扑上模拟 128 个专家的 Top-2 路由，每个节点承载一个专家。六组负载覆盖均匀分发、专家热点、组内局部性、小批解码、轮换热点与突发解码。四组开发场景和两组验证场景使用不同种子。流量为人工构造，负载规模和计算延迟可在 [moe.json](network_rsi/scenarios/moe.json) 修改。
 
 ```powershell
 .\run.cmd --moe --generate-only
 .\run.cmd --moe
-.\run.cmd --moe .\network_rsi\moe.json
+.\run.cmd --moe .\network_rsi\scenarios\moe.json
 ```
 
 第一条只生成并校验数据，无需 ns-3。第二条还会在 136 节点拓扑上执行分组级回放。第三条用于指定自定义配置。结果位于 `runs/<时间>-moe/`，其中 `summary.csv` 汇总各场景。使用 `--moe-replay` 加场景目录路径可单独复评一组 CSV。
 
-每组都有词元路由、通信流和专家计算量。回放后可直接使用 `timed_flows.csv` 按时间注入流量。比较调度策略时应根据分发包实际到达情况重新触发专家计算和结果回传。详见[字段说明和仿真假设](network_rsi/moe.md)。
+每组都有词元路由、通信流和专家计算量。回放后可直接使用 `timed_flows.csv` 按时间注入流量。比较调度策略时应根据分发包实际到达情况重新触发专家计算和结果回传。详见[字段说明和仿真假设](network_rsi/scenarios/moe.md)。
 
 ## 在 MoE 拓扑上用 ADRS 进化整个拥塞控制算法
 
@@ -111,7 +111,7 @@
 
 ### 策略接口和约束
 
-每个场景独立构造一个 `struct Policy`，实现 `void decide(const Snapshot& s, Decision& d)`，成员变量可保存跨决策状态。实际定义见 [policy-api.h](ns3/policy-api.h) 和 [模型提示词](network_rsi/prompts.py)。使用 ASCII C++，标准容器和数学头文件由 [worker](ns3/policy-worker.cpp) 预先引入，禁止自定义预处理指令、汇编和外部 I/O。每轮完整替换，校验器会拒绝与已通过程序仅在空白、注释或普通十进制数值上有区别的提案，文本检查不能证明语义不同。
+每个场景独立构造一个 `struct Policy`，实现 `void decide(const Snapshot& s, Decision& d)`，成员变量可保存跨决策状态。实际定义见 [policy-api.h](ns3/policy-api.h) 和 [模型提示词](network_rsi/evolution/prompts.py)。使用 ASCII C++，标准容器和数学头文件由 [worker](ns3/policy-worker.cpp) 预先引入，禁止自定义预处理指令、汇编和外部 I/O。每轮完整替换，校验器会拒绝与已通过程序仅在空白、注释或普通十进制数值上有区别的提案，文本检查不能证明语义不同。
 
 - `s.ports` 提供每个方向的实测发送速率、队列比特数和最近一次有效反馈时间。时间单位为秒，速率为 bit/s，字段名带 Ns 的时间为纳秒。
 - `s.flows` 提供所有活跃 QP 的稳定 ID、源宿、两跳端口、组、就绪时刻、未发送和未确认包数、当前速率等。组编号仍按批次和通信阶段合成，专家就绪状态取自仿真器。策略可以忽略组编号。
@@ -130,7 +130,7 @@ $run = Get-ChildItem .\runs -Directory -Filter '*-moe-controller-*' | Where-Obje
 .\run.cmd --moe-evaluate (Join-Path $run.FullName 'frozen.cpp')
 ```
 
-原六参数搜索保留在 `--moe-evolve --params-only`，输出仍为 `frozen.py`。可用 `.\run.cmd --moe-evaluate .\network_rsi\iacc_seed.py` 回放初始参数。单独运行 `--moe` 是不限速对照。
+原六参数搜索保留在 `--moe-evolve --params-only`，输出仍为 `frozen.py`。可用 `.\run.cmd --moe-evaluate .\network_rsi\algorithms\iacc_seed.py` 回放初始参数。单独运行 `--moe` 是不限速对照。
 
 ## IACC 推理感知拥塞控制基线
 
@@ -141,7 +141,7 @@ $run = Get-ChildItem .\runs -Directory -Filter '*-moe-controller-*' | Where-Obje
 ```powershell
 .\run.cmd --iacc
 # 使用自己的负载或参数文件
-.\run.cmd --iacc .\network_rsi\iacc.json
+.\run.cmd --iacc .\network_rsi\scenarios\iacc.json
 ```
 
 每次在 `runs/<时间>-iacc/iacc-results.json` 保存完整配置和逐场景结果。按配置中的消费端顺序编号，从 0 开始。消费端的最后一份输入到达时刻记为 F，前序计算就绪时刻记为 R。下一阶段最早开始时刻为 max(R,F)，等待时间为 max(0,F−R)。终端打印每个场景的消费端平均等待时间和最晚开始时刻，单位均为微秒。JSON 另含各 QP 首次刷新时的目标速率、链路最低预算、遥测样本数、刷新次数和收发确认计数。
@@ -155,7 +155,7 @@ $run = Get-ChildItem .\runs -Directory -Filter '*-moe-controller-*' | Where-Obje
 
 **算法与对照**　`ns3/iacc.h` 用设备发送速率和队列占用计算链路预算（式 6、7），按未发送及未确认的线上比特数估算排空时间，结合受阻消费端数量选择优先组，按计算余量重新分配预算（算法 1）。组内按剩余数据量和阻塞情况加权，触及端点上限的 QP 先冻结，再分配其余份额（算法 2）。`ns3/iacc-scenario.h` 在确认事件中刷新绝对速率，刷新间沿用上次结果（算法 3 的简化实现）。等分对照使用完全相同的链路预算、反馈、端点约束与负载，先在链路上等分给活跃组，再在组内等权分给 QP。
 
-**修改配置**　`network_rsi/iacc.json` 中两条有向链路按 0、1 编号。`capacity_mbps` 和 `delay_us` 为各自的容量和单程时延。每个消费端指定集合通信组 `group`、前序计算就绪时刻 `ready_us` 和必需输入 `inputs`。每份输入是一个 QP，指定链路 `link`、包数 `packets` 和可选端点上限 `limit_mbps`（默认链路容量）。每个场景支持 1 至 32 个 QP。默认参数为本项目的实验取值。
+**修改配置**　`network_rsi/scenarios/iacc.json` 中两条有向链路按 0、1 编号。`capacity_mbps` 和 `delay_us` 为各自的容量和单程时延。每个消费端指定集合通信组 `group`、前序计算就绪时刻 `ready_us` 和必需输入 `inputs`。每份输入是一个 QP，指定链路 `link`、包数 `packets` 和可选端点上限 `limit_mbps`（默认链路容量）。每个场景支持 1 至 32 个 QP。默认参数为本项目的实验取值。
 
 | 参数 | 默认值 | 含义 |
 | --- | ---: | --- |
@@ -197,7 +197,7 @@ Invoke-Item (Join-Path $run.FullName 'report.html')
 ### 复评一个候选及运行测试
 
 ```powershell
-.\run.cmd --evaluate .\network_rsi\initial_program.py
+.\run.cmd --evaluate .\network_rsi\algorithms\initial_program.py
 $env:TEST_NS3 = '1'
 python -X utf8 -m unittest discover -s tests -v
 ```
@@ -205,24 +205,27 @@ python -X utf8 -m unittest discover -s tests -v
 ## 结构与数据流
 
 ```text
-run.py / run.cmd                选择离线或云端、运行 OpenEvolve、冻结并复评
+run.py / run.cmd                解析命令行，启动实验或离线重评
+experiments/                    YAML 实验配置与参考算法
 network_rsi/
-  initial_program.py            初始策略，A 路径概率 0.5
-  config.yaml                   模型、提示词和进化参数
-  policy.py                     只解释白名单内的算术表达式
-  scenarios.json                开发与验证场景、随机种子
-  adrs_callback.py              统一进化回调，返回 combined_score 等指标
-  feedback.py                   在下一次模型请求中附上拒绝原因或重复提示
-  simulator.py / guest.py       调用本机 Linux 程序或一次性 Linux 虚拟机
-  metrics.py                    独立检查包守恒并计算分数
-  offline.py                    离线的三个测试候选
-  report.py                     生成本地 HTML
-ns3/network-rsi.cc              两条并行点对点瓶颈链路和按流哈希
+  core/                         实验接口、执行顺序、模块注册与路径解析
+  algorithms/                   算法解析、种子、源码检查与 C++ 编译
+  scenarios/                    双路径、MoE、Incast、拓扑和场景文件
+  executors/                    原生 ns-3、Alibaba QP 与 QEMU 运行环境
+  evaluation/                   评分函数和历史观测重评
+  evolution/                    ADRS 搜索、模型配置、回调和历史反馈
+  reports/                      双路径与 MoE 报告生成
+  legacy/                       旧命令入口与旧模块导入兼容
+ns3/                            C++ 场景、策略接口和示例程序
 tools/                          构建脚本与 Windows 依赖哈希
 tests/                          策略、指标和仿真回归测试
 runs/                           运行记录，Git 忽略
 .local/                         本机编译依赖与虚拟机，Git 忽略
 ```
+
+从 [core/registry.py](network_rsi/core/registry.py) 的 `launch()` 和 [core/experiment.py](network_rsi/core/experiment.py) 的 `run_experiment()` 可以跟踪一次实验。新代码使用子包路径，例如 `from network_rsi.executors import qp_backend`。旧的 Python 模块导入、按文件名加载的 ADRS 回调、命令行和 YAML 中原有的内置场景与种子路径仍可使用。直接用文件系统读取配置或源码的脚本请更新路径，例如 `network_rsi/scenarios/moe.json`、`network_rsi/algorithms/iacc_seed.py` 和 `network_rsi/evolution/config.yaml`。
+
+### 双路径公式搜索
 
 运行时，ADRS 选择父代并请求候选。评估器读取候选源码，用 AST 逐项解释表达式，不导入、不执行模型产生的 Python 文件。候选只能定义一个 weight_a 函数，保留初始函数的参数名和顺序。允许局部变量、有限数值、四则运算、min、max、abs 及单个 return。策略不允许访问文件、导入模块、循环或运行命令。输出为 [0,1] 内的 A 路径概率，B 使用剩余概率。非法候选记零分；没有有效子代时该次实验失败。
 

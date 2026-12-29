@@ -1,19 +1,24 @@
 """ADRS + ns-3 inner loop. Default is offline; only --live enables billing."""
 
 import argparse
-from datetime import datetime
 import getpass
 import json
 import os
-from pathlib import Path
 import sys
+from datetime import datetime
+from pathlib import Path
 
-from network_rsi.feedback import install_feedback
+from network_rsi.core.paths import ROOT, SCENARIO_DIR, input_path
 
-ROOT = Path(__file__).resolve().parent
 ADRS = Path(os.getenv("ADRS_HOME", str(ROOT.parent / "ADRS-main"))).resolve()
 if (ADRS / "openevolve").is_dir():
     sys.path.insert(0, str(ADRS))
+
+
+def install_feedback():
+    from network_rsi.evolution.feedback import install_feedback as install
+
+    install()
 
 
 def credentials(live):
@@ -48,13 +53,13 @@ def main():
     )
     parser.add_argument("--iterations", type=int, default=None)
     parser.add_argument(
-        "--evaluate", type=Path, help="evaluate an arithmetic policy locally without ADRS"
+        "--evaluate", type=input_path, help="evaluate an arithmetic policy locally without ADRS"
     )
     parser.add_argument(
         "--iacc",
         nargs="?",
-        type=Path,
-        const=ROOT / "network_rsi/iacc.json",
+        type=input_path,
+        const=SCENARIO_DIR / "iacc.json",
         metavar="SPEC",
         help="compare IACC with equal sharing in ns-3 (optional JSON specification)",
     )
@@ -70,8 +75,8 @@ def main():
     workloads.add_argument(
         "--moe",
         nargs="?",
-        type=Path,
-        const=ROOT / "network_rsi/moe.json",
+        type=input_path,
+        const=SCENARIO_DIR / "moe.json",
         metavar="SPEC",
         help="generate synthetic MoE traffic and replay it on the L0/L1 fabric",
     )
@@ -95,7 +100,7 @@ def main():
     )
     workloads.add_argument(
         "--moe-evaluate",
-        type=Path,
+        type=input_path,
         metavar="POLICY",
         help="replay a .cpp controller or .py IACC parameter tuple on all EP128 cases",
     )
@@ -132,7 +137,8 @@ def main():
             save(target, result)
         else:
             import yaml
-            from network_rsi.registry import launch
+
+            from network_rsi.core.registry import launch
 
             config = yaml.safe_load(args.experiment.read_text(encoding="utf-8-sig"))
             if args.mode:
@@ -163,14 +169,14 @@ def main():
     if args.moe_evaluate:
         if args.live or args.evaluate or args.iacc or args.topology or args.iterations is not None:
             parser.error("--moe-evaluate is an independent local replay")
-        from network_rsi.moe_search import replay_policy
+        from network_rsi.legacy.moe_search import replay_policy
 
         replay_policy(
             ROOT / "runs" / datetime.now().strftime("%Y%m%d-%H%M%S-%f-moe-eval"), args.moe_evaluate
         )
         return
     if args.moe or args.moe_replay:
-        from network_rsi import moe
+        from network_rsi.scenarios import moe
 
         if args.live or args.evaluate or args.iacc or args.topology or args.iterations is not None:
             parser.error("MoE traffic runs independently of the other experiments")
@@ -182,21 +188,21 @@ def main():
             print(f"Results: {folder}")
         return
     if args.topology:
-        from network_rsi import topology
+        from network_rsi.scenarios import topology
 
         if args.live or args.evaluate or args.iacc or args.iterations is not None:
             parser.error("--topology runs independently of policy and IACC experiments")
         topology.export(ROOT / "runs" / datetime.now().strftime("%Y%m%d-%H%M%S-%f-topology"))
         return
     if args.iacc:
-        from network_rsi import iacc
+        from network_rsi.scenarios import iacc
 
         if args.live or args.evaluate or args.iterations is not None:
             parser.error("--iacc is a standalone local benchmark")
         iacc.benchmark(args.iacc, ROOT / "runs" / datetime.now().strftime("%Y%m%d-%H%M%S-%f-iacc"))
         return
     if args.evaluate:
-        from network_rsi.evaluator import experiment
+        from network_rsi.legacy.evaluator import experiment
 
         print(
             json.dumps(
@@ -207,7 +213,7 @@ def main():
     rounds = args.iterations if args.iterations is not None else (1 if args.live else 3)
     if not 1 <= rounds <= (100 if args.live else 3):
         parser.error("offline: 1-3 iterations, live: 1-100")
-    from network_rsi.registry import HERE, defaults, launch
+    from network_rsi.core.registry import HERE, defaults, launch
 
     task = (
         "cc.iacc.params.v1"

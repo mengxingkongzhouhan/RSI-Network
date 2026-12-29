@@ -6,17 +6,17 @@ import unittest
 from unittest.mock import patch
 
 from network_rsi import moe, moe_evaluator as ev
-from network_rsi.evaluator import HERE
+from network_rsi.core.paths import ALGORITHM_DIR, SCENARIO_DIR
 from network_rsi.feedback import latest_feedback
 
 
 class MoeEvolutionTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.seed = (HERE / "iacc_seed.py").read_text(encoding="utf8")
+        self.seed = (ALGORITHM_DIR / "iacc_seed.py").read_text(encoding="utf8")
 
     def test_seed_and_bounds(self):
-        defaults = json.loads((HERE / "iacc.json").read_text())["parameters"]
+        defaults = json.loads((SCENARIO_DIR / "iacc.json").read_text())["parameters"]
         self.assertEqual(ev.parse(self.seed), tuple(round(defaults[k]*1000) for k in ev.NAMES))
         for expr in ("(1,1,.01,.1,0,.2)", "(32,32,1,1,100,100)"):
             self.assertEqual(len(ev.parse("def iacc_params(): return "+expr)), 6)

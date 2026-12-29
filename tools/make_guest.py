@@ -3,7 +3,7 @@ from pathlib import Path
 import shutil
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from network_rsi.guest import cpio, VM
+from network_rsi.executors.guest import cpio, VM
 
 INIT = b"""#!/bin/busybox sh
 export LD_LIBRARY_PATH=/lib

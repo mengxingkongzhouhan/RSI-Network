@@ -7,6 +7,6 @@ algorithm:
     timely: timely
 scenario:
   type: moe_ep128
-  spec: ../network_rsi/moe.json
+  spec: ../network_rsi/scenarios/moe.json
 executor: alibaba_qp
 evaluation: batch_latency

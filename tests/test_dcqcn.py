@@ -16,6 +16,7 @@ from network_rsi import (
     scenarios,
 )
 from network_rsi.core import read
+from network_rsi.core.paths import SCENARIO_DIR
 from network_rsi.whole_policy import compile_policy
 
 
@@ -23,7 +24,7 @@ class DcqcnTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.manifest = scenarios.prepare_incast(
-            registry.HERE / "incast.json", self.root
+            SCENARIO_DIR / "incast.json", self.root
         )
         self.seed = (registry.HERE.parent / "ns3/examples/dcqcn.cpp").read_text(
             encoding="ascii"

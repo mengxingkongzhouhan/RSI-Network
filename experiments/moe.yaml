@@ -5,7 +5,7 @@ algorithm:
   initial: reference/ep128.cpp
 scenario:
   type: moe_ep128
-  spec: ../network_rsi/moe.json
+  spec: ../network_rsi/scenarios/moe.json
 executor: ns3
 evaluation: batch_latency
 evolution:

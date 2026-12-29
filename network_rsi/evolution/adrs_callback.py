@@ -1,0 +1,61 @@
+"""The single program_path callback for OpenEvolve, including Windows spawn."""
+
+import os
+from pathlib import Path
+
+from network_rsi.core import InvalidCandidate, read, save
+from network_rsi.evolution.trials import record, trials_dir
+
+
+def development(exp, source, duplicate_reason):
+    folder = trials_dir()
+    previous = sorted(folder.glob("*.json")) if folder else []
+    try:
+        program = exp.algorithm.parse(source)
+        for path in previous:
+            trial = read(path)
+            if trial.get("fingerprint") == program.fingerprint and trial["metrics"].get("valid"):
+                return record(
+                    source,
+                    fingerprint=program.fingerprint,
+                    **program.metadata,
+                    rejection=duplicate_reason(trial),
+                    duplicate_of=trial["candidate"],
+                )
+        reference = exp.folder / "reference.json"
+        ref = read(reference) if reference.exists() else None
+        if (
+            not previous
+            and ref
+            and source == (exp.folder / ("baseline" + exp.algorithm.suffix)).read_text(encoding="utf8")
+        ):
+            rows, info = ref, program.metadata
+        else:
+            rows, info = exp.execute(program, "development", program.fingerprint[:12])
+    except InvalidCandidate as exc:
+        return record(source, rejection=str(exc)[:800])
+    # Standalone legacy callbacks also work without an experiment manifest.
+    if ref is None:
+        ref = read(previous[0]).get("observations", rows) if previous else rows
+    result = exp.assess(rows, ref)
+    if rows != result["observations"]:
+        result["raw_observations"] = rows
+    result["metrics"]["valid"] = 1.0
+    return record(source, fingerprint=program.fingerprint, **info, **result)
+
+
+def evaluate(program_path):
+    from network_rsi.core.registry import assemble
+    from network_rsi.evolution.search import PROFILES
+
+    root = Path(os.environ["RSI_RUN"])
+    plan = read(root / "experiment.json")
+    try:
+        exp = assemble(root, plan)
+        return development(
+            exp, Path(program_path).read_text(encoding="utf8"), PROFILES[plan["task"]].duplicate
+        )
+    except Exception as exc:
+        # OpenEvolve may catch worker exceptions. Never silently select on a broken run.
+        save(root / "execution_error.json", {"error": type(exc).__name__, "detail": str(exc)[:1000]})
+        raise

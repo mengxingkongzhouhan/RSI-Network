@@ -11,6 +11,7 @@ from unittest.mock import patch
 from network_rsi import algorithms, evaluation, executors, registry, scenarios
 from network_rsi.adrs_callback import development
 from network_rsi.core import Executor, InvalidCandidate, read, run_experiment, save
+from network_rsi.core.paths import SCENARIO_DIR
 
 
 class ExperimentTests(unittest.TestCase):
@@ -40,7 +41,7 @@ class ExperimentTests(unittest.TestCase):
             return executors.routing_rows(jobs, raw), {}
 
         self.plan = dict(
-            scenario=str(registry.HERE / "scenarios.json"),
+            scenario=str(SCENARIO_DIR / "scenarios.json"),
             task="lb.weight.v1",
             executor="testbed",
             workload="two_path",
@@ -125,7 +126,7 @@ class ExperimentTests(unittest.TestCase):
             evaluation.batches([dict(row, batches=3)], [ref])
 
     def test_split_leakage_rejected(self):
-        spec = read(registry.HERE / "scenarios.json")
+        spec = read(SCENARIO_DIR / "scenarios.json")
         spec["validation"]["seeds"] = spec["development"]["seeds"]
         save(self.folder / "bad.json", spec)
         with self.assertRaisesRegex(ValueError, "disjoint"):

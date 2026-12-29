@@ -5,7 +5,7 @@ algorithm:
   initial: reference/balance.py
 scenario:
   type: two_path
-  spec: ../network_rsi/scenarios.json
+  spec: ../network_rsi/scenarios/scenarios.json
 executor: ns3
 evaluation: routing_quality
 evolution:

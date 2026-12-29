@@ -1,16 +1,29 @@
 # RSI-Network 模块化实验框架
 
-当前已实现五个 Python 模块和统一的实验编排入口。三个示例共用 ns-3.37 执行环境。实机和第三方 RDMA 仿真器还未接入。
+当前五类实验模块共用一个编排入口，支持原生 ns-3.37 和 [Alibaba RDMA 仿真后端](rdma-ep128.md)。实机尚未接入。
 
 | 可替换部分 | 实现 | 当前接口 |
 |---|---|---|
-| 算法 | [algorithms.py](../network_rsi/algorithms.py) | 源码转换为 `Program`，保留任务类型、结构指纹和元数据 |
-| 场景 | [scenarios.py](../network_rsi/scenarios.py) | `prepare` 固化输入和种子清单，`cases` 按分组取数据 |
-| 执行 | [executors.py](../network_rsi/executors.py) | `check` 检查后端，`run` 返回观测和执行耗时 |
-| 评估 | [evaluation.py](../network_rsi/evaluation.py) | `score` 处理配对观测，`rescore` 读取归档重评 |
-| 进化 | [evolution.py](../network_rsi/evolution.py) | ADRS 管理搜索，通过[统一回调](../network_rsi/adrs_callback.py)评价开发集 |
+| 算法 | [algorithms/formats.py](../network_rsi/algorithms/formats.py) | 源码转换为 `Program`，保留任务类型、结构指纹和元数据 |
+| 场景 | [scenarios/catalog.py](../network_rsi/scenarios/catalog.py) | `prepare` 固化输入和种子清单，`cases` 按分组取数据 |
+| 执行 | [executors/ns3.py](../network_rsi/executors/ns3.py)、[executors/qp_backend.py](../network_rsi/executors/qp_backend.py) | `check` 检查后端，`run` 返回观测和执行耗时 |
+| 评估 | [evaluation/objectives.py](../network_rsi/evaluation/objectives.py) | `score` 处理配对观测，`rescore` 读取归档重评 |
+| 进化 | [evolution/search.py](../network_rsi/evolution/search.py) | ADRS 管理搜索，通过[统一回调](../network_rsi/evolution/adrs_callback.py)评价开发集 |
 
-[core.py](../network_rsi/core.py) 定义五个模块之间的约定和冻结顺序。[registry.py](../network_rsi/registry.py) 负责加载配置、解析内置算法或源码路径、选择插件和保存结果。示例命令见 [README](../README.md)。下文的架构图包含后续扩展目标。
+[core/experiment.py](../network_rsi/core/experiment.py) 定义五个模块之间的约定和冻结顺序。[core/registry.py](../network_rsi/core/registry.py) 负责加载配置、解析内置算法或源码路径、选择插件和保存结果。示例命令见 [README](../README.md)。下文的架构图包含后续扩展目标。
+
+### 目录与兼容入口
+
+新代码直接从子包导入。旧脚本中的 `from network_rsi import registry` 和新写法 `from network_rsi.core import registry` 指向同一个模块，注册表也只有一份。`legacy/flat/` 只为旧模块名提供转发。包根目录中的四个回调文件供按文件路径加载评估器的旧版 ADRS 任务使用。
+
+| 需要修改的内容 | 位置 |
+|---|---|
+| 实验使用的内置场景和 Python 种子 | `scenarios/*.json`、`algorithms/initial_program.py`、`algorithms/iacc_seed.py` |
+| OpenEvolve 的基础配置和任务提示 | `evolution/config.yaml`、`evolution/prompts.py` |
+| 双路径与 MoE 的报告生成 | `reports/`，旧版输出格式由 `reports/legacy_reports.py` 组装 |
+| 旧版命令与评估器 | `legacy/` |
+
+仓库内 YAML 文件的相对路径以各自所在目录为基准。[core/paths.py](../network_rsi/core/paths.py) 仅在原来的内置场景或种子文件缺失时，将命令行和 YAML 中的旧路径映射到新位置。外部脚本直接调用 `open()` 或 `Path.read_text()` 时需要使用新位置。
 
 ## 1. 先让单次实验独立成立
 
@@ -77,9 +90,9 @@ winner = search.run(initial_algorithm, evaluate_candidate, budget)
 | 任务 | 触发事件 | 可见输入 | 允许输出 |
 |---|---|---|---|
 | 当前全局拥塞控制 | QP 准入、反馈更新 | 全局活跃 QP、端口遥测、接收端就绪估计 | QP 速率、首包额度、刷新间隔等 |
-| 目标端侧 RDMA 拥塞控制 | 本机 QP 启动、ACK、CNP、定时器 | 本地 QP 状态及实际收到的反馈，按设备能力选择 | 对本机可控 QP 调速 |
+| 端侧 RDMA 拥塞控制 | QP 启动、非最终 ACK、定时器 | 本地 QP 状态及 ACK 携带的 CNP 标记 | 调整本 QP 速率和定时器 |
 | 当前双路径负载均衡 | 每个场景开始前 | 两条路径的容量、背景流量、时延和需求 | 路径 A 的分流概率 |
-| 后续动态负载均衡 | 新流或流段到达 | 可选路径、流标识、可获得的路径遥测 | 下一跳、路径或权重 |
+| EP128 动态负载均衡 | Dispatch 或 Combine 流就绪 | 流信息、跨批次未完成包量 | 为每条跨组流选择 L1 |
 
 每个接口应注明时间单位、采样时刻、观测延迟、字段缺失规则、作用域和决策时限。比如 `admitted` 是准入时间，首次授权宜单独提供 `is_first_grant`。前者等于零只代表仿真起点。接口描述、模型提示和测试应使用同一份字段定义。
 
@@ -97,7 +110,7 @@ algorithm:
   baseline: iacc
 scenario:
   type: moe_ep128
-  spec: ../network_rsi/moe.json
+  spec: ../network_rsi/scenarios/moe.json
 executor: ns3
 evaluation: batch_latency
 evolution:
@@ -138,8 +151,10 @@ evolution:
 | `lb.weight.v1` | `equal_split` 或受限 Python 表达式 | `two_path` | `flow_counts` | `routing_quality` |
 | `lb.ep128.v1` | `trace_random` 或相同签名的 `weight_a` | `moe_ep128` | `batch_times` | `batch_latency` |
 | `lb.global.v1` | `two_choice`、`random_l1` 或完整 C++ 策略文件 | `moe_ep128` | `batch_times` | `batch_latency` |
+| `cc.rdma.v1` | `dcqcn`、`hpcc`、`timely` | `moe_ep128` | `batch_times` | `batch_latency` |
+| `cc.rdma.policy.v1` | [DCQCN 种子](../ns3/examples/dcqcn.cpp) 或自定义发送端 | `incast_ep128` | `batch_times` | `incast_latency` |
 
-1. **换算法或流量**。已有接口只需换文件路径。场景文件沿用 [MoE](../network_rsi/moe.json) 或 [双路径](../network_rsi/scenarios.json) 的结构。两种拓扑目前固定在对应的 ns-3 场景中。扩展场景格式时注册 `Scenario`，清单按场景名和随机种子标识样本，开发与验证种子互斥。
+1. **换算法或流量**。已有接口只需换文件路径。场景文件沿用 [MoE](../network_rsi/scenarios/moe.json) 或 [双路径](../network_rsi/scenarios/scenarios.json) 的结构。两种拓扑目前固定在对应的 ns-3 场景中。扩展场景格式时注册 `Scenario`，清单按场景名和随机种子标识样本，开发与验证种子互斥。
 2. **换执行器**。实现 `Executor` 并在 `EXECUTORS[(后端名, 任务名)]` 注册。每条观测附带 `case` 或 `name` 以及 `seed`，按清单顺序返回。算法错误抛出 `InvalidCandidate`，环境故障单独报错。可替换后端示例见[测试](../tests/test_experiments.py)。真实硬件的能力映射和回滚还需在后端实现。
 3. **换评价规则**。在 `OBJECTIVES` 中注册规则并声明所需观测格式。批次时延默认对每个场景取算术平均，再计算基线与候选之比的几何平均。`max_batch_latency` 则对每个场景取最大值，支持运行、对比和离线重评。单跑时相对分母为自身，绝对时延见归档的 `elapsed_ns`。双路径指标直接从包计数计算。
 4. **换进化器**。在 `ENGINES` 注册搜索函数，返回入选源码及开发观测。ADRS 的任务提示和离线生成器由 `PROFILES` 指定。Windows 子进程会重新导入注册表，新增插件需在源码入口注册。使用其他目标进化时还需提供匹配的提示词。
@@ -168,7 +183,7 @@ Windows 环境须重新构建包含新协议的来宾镜像。协议为固定 IA
 
 ## EP128 负载均衡
 
-[旧版权重配置](../experiments/balance_moe_weights.yaml)用 [选路适配器](../network_rsi/moe_balance.py)将 [旧策略](../experiments/reference/balance.py)接入 8 个 L1 交换节点。负载均衡只改跨组网络路径。Expert 选择、源和目的、计算时间和每个方向的流大小不变。
+[旧版权重配置](../experiments/balance_moe_weights.yaml)用 [选路适配器](../network_rsi/executors/moe_balance.py)将 [旧策略](../experiments/reference/balance.py)接入 8 个 L1 交换节点。负载均衡只改跨组网络路径。Expert 选择、源和目的、计算时间和每个方向的流大小不变。
 
 - 每个批次按生成器的源、目的顺序依次规划 Dispatch 流。A 是原流量文件中均匀随机抽到的 L1，B 从另外 7 个中均匀选取。候选共享相同的路径对和概率抽样序列。基线 `trace_random` 总选 A，可以逐字节复现原流量。
 - 每条候选路径的负载 q 取本批次已预留的源上行和目的下行包数的较大值。每包在线路上为 8194 字节。为保持旧函数的 Mbps 和微秒单位，采用 2 μs 估计窗口，`cap = 400000`，`bg = min(cap, q × 32776)`，`offered = 32776 × 流包数`，`delay = 两跳传播时延 + q × 0.16388`。该窗口是建模选择。估计只看已规划流量，不包含跨批次积压或真实队列反馈。

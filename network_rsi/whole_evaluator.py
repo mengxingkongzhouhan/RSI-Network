@@ -1,13 +1,9 @@
-"""Compatibility entry point for ADRS runs created before the shared callback."""
+"""Compatibility alias for network_rsi.legacy.whole_evaluator."""
 
-from network_rsi import algorithms, executors
-from network_rsi.algorithms import structure
-from network_rsi.moe_evaluator import legacy_evaluate
-from network_rsi.prompts import CONTROLLER as PROMPT
+import sys
 
+from network_rsi.legacy import whole_evaluator as _target
 
-def evaluate(program_path):
-    return legacy_evaluate(program_path, algorithms.CONTROLLER, executors.MOE)
-
-
-__all__ = ["structure", "PROMPT", "evaluate"]
+evaluate = _target.evaluate
+if __name__ == "network_rsi.whole_evaluator":
+    sys.modules[__name__] = _target
