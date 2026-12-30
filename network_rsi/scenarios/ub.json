@@ -1,0 +1,6 @@
+{
+  "cases": [
+    {"name": "fast-dcqcn-dev", "split": "development", "seed": 1, "dir": "ub_cases/fast_dcqcn", "stop_ms": 5},
+    {"name": "fast-dcqcn-val", "split": "validation", "seed": 2, "dir": "ub_cases/fast_dcqcn", "stop_ms": 5}
+  ]
+}

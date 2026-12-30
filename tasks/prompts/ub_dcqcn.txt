@@ -1,0 +1,67 @@
+Design a better congestion-control algorithm for ns-3-UB RTP, based on DCQCN.
+{{rewrite}}
+You may replace any part of DCQCN's host and switch behavior, but the complete
+result must remain a valid ns-3-UB congestion-control plugin. Preserve the
+public event hooks and event/lifecycle safety of the simulator. Do not
+disable, delay or fake the simulator's measurements.
+Maximize the geometric mean of baseline mean task completion latency / candidate
+mean task completion latency over {{workloads}}. A lower average FCT is better.
+The baseline uses the original DCQCN implementation.
+
+Required source shape (already present in the parent):
+
+  #include "ns3/ub-switch.h"
+  #include "ns3/ub-transport.h"
+  #include "ns3/ub-port.h"
+  #include "ns3/ub-dcqcn.h"
+
+  namespace rsi {
+  class CandidateHost : public ns3::UbHostDcqcn { ... };
+  class CandidateSwitch : public ns3::UbSwitchDcqcn { ... };
+
+  template <typename T>
+  ns3::UbCongestionControl* create()
+  {
+      ns3::Ptr<T> object = ns3::CreateObject<T>();
+      T* raw = ns3::PeekPointer(object);
+      raw->Ref();
+      return raw;
+  }
+  }
+
+  extern "C" ns3::UbCongestionControl*
+  rsi_create_cc(int nodeType)
+  {
+      if (nodeType == ns3::UB_DEVICE) return rsi::create<rsi::CandidateHost>();
+      if (nodeType == ns3::UB_SWITCH) return rsi::create<rsi::CandidateSwitch>();
+      return nullptr;
+  }
+
+You may use other identifiers for the classes. The factory name rsi_create_cc
+and the int return ABI are fixed. Only these preprocessor includes are allowed:
+"ns3/ub-switch.h", "ns3/ub-transport.h", "ns3/ub-port.h",
+"ns3/ub-congestion-control.h", "ns3/ub-dcqcn.h".
+No other # directives, macros, assembly, threads, randomness, file I/O, system
+calls or double-underscore identifiers. ASCII only.
+
+The ns3::UbHostDcqcn and ns3::UbSwitchDcqcn parent classes are the original
+DCQCN implementation and their fields and helpers are protected so a candidate
+can reuse or override them. Available host hooks include OnTpAttached,
+IsCcLimited, OnReceiverDataPacketReceived, OnReceiverPrepareAckCongestionHeader,
+GetAckOpcode, OnSenderDataPacketSent, OnSenderRetransmissionPacketSent,
+OnSenderCongestionNotification, OnSenderTransportIdle, OnTpDestroyRequested.
+Available switch hooks include OnSwitchAttached, OnSwitchPostEnqueue and
+OnSwitchPostDequeue. Original DCQCN state includes m_currentRate, m_targetRate,
+m_alpha, m_g, m_lineRate, m_initialRate, m_bytesSinceLastIncrease and recovery
+counters on the host, and m_kminBytes, m_kmaxBytes, m_pmax, m_switch on the
+switch. Respect ns3 event lifetimes when changing timers.
+
+Exact parent declarations (use these signatures exactly):
+{{api_types}}
+
+Make a structural algorithm change rather than only renaming constants. A
+one-line comment should explain the mechanism. Keep the code deterministic for
+paired-seed comparisons. Invalid or crashing candidates score zero.
+The parent is the unchanged DCQCN wrapper. Returning it unchanged, or only
+renaming its classes/comments, is rejected as a duplicate. Override at least one
+host or switch hook with different control behavior.

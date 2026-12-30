@@ -104,11 +104,30 @@ def incast(rows, baseline, weights=None):
     return result
 
 
+def ub_tasks(rows, baseline, weights=None):
+    ratios = {}
+    for row, ref in zip(rows, baseline, strict=True):
+        if any(row[k] != ref[k] for k in ("name", "seed", "total_tasks")):
+            raise ValueError("unpaired UB task completion")
+        if row["completed"] != row["total_tasks"] or ref["completed"] != ref["total_tasks"]:
+            raise ValueError("incomplete UB task completion")
+        if row["mean_ns"] <= 0 or ref["mean_ns"] <= 0:
+            raise ValueError("UB task latency must be positive")
+        if row["name"] in ratios:
+            raise ValueError("duplicate UB case")
+        ratios[row["name"]] = ref["mean_ns"] / row["mean_ns"]
+    return dict(
+        metrics=dict(combined_score=_geomean(ratios, weights), valid=1.0, **ratios),
+        observations=rows,
+    )
+
+
 OBJECTIVES = {
     "incast_latency": Objective("batch_times", incast),
     "batch_latency": Objective("batch_times", batches),
     "max_batch_latency": Objective("batch_times", worst_batch),
     "routing_quality": Objective("flow_counts", flows),
+    "ub_task_latency": Objective("ub_tasks", ub_tasks),
 }
 
 

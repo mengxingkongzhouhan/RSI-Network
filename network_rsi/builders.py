@@ -9,6 +9,7 @@ import time
 from hashlib import sha256
 
 from network_rsi.algorithms import whole_policy as cc
+from network_rsi.algorithms import ub_cc as ub
 from network_rsi.core.experiment import Artifact, Builder, InvalidCandidate, Program
 
 
@@ -60,11 +61,23 @@ def rdma_controller(program: Program) -> Artifact:
     return _binary(binary, program, started)
 
 
+def ub_dcqcn_plugin(program: Program) -> Artifact:
+    started = time.monotonic()
+    try:
+        binary = ub.compile_plugin(program.payload)
+    except ub.InvalidCandidate:
+        raise
+    except Exception as exc:
+        raise InvalidCandidate(str(exc)) from exc
+    return _binary(binary, program, started)
+
+
 BUILDERS = {
     "identity": Builder(identity),
     "moe_controller": Builder(moe_controller),
     "runtime_router": Builder(runtime_router),
     "rdma_controller": Builder(rdma_controller),
+    "ub_dcqcn_plugin": Builder(ub_dcqcn_plugin),
 }
 
 

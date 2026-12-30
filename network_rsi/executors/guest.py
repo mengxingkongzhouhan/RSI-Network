@@ -73,7 +73,7 @@ def run_guest(batch, *, moe_data=None, controller=None):
     )
 
 
-def boot(image, count, timeout, memory=256):
+def boot_text(image, timeout, memory=256):
     with tempfile.TemporaryDirectory(dir=VM) as td:
         initrd=Path(td)/"batch.cpio"
         initrd.write_bytes(image)
@@ -87,7 +87,12 @@ def boot(image, count, timeout, memory=256):
         p=subprocess.run(cmd,cwd=qemu.parent,capture_output=True,env=env,
                          timeout=timeout,stdin=subprocess.DEVNULL)
     output=p.stdout.decode("utf-8","replace").replace("\r","")
+    return p.returncode, output, p.stderr
+
+
+def boot(image, count, timeout, memory=256):
+    code, output, stderr = boot_text(image, timeout, memory=memory)
     rows=[json.loads(line) for line in output.splitlines() if line.startswith('{"sent":')]
-    if p.returncode or len(rows)!=count or "BATCH_OK" not in output:
-        raise RuntimeError(f"Linux VM failed ({p.returncode}): {output[-750:]} {p.stderr[-400:]!r}")
+    if code or len(rows)!=count or "BATCH_OK" not in output:
+        raise RuntimeError(f"Linux VM failed ({code}): {output[-750:]} {stderr[-400:]!r}")
     return rows

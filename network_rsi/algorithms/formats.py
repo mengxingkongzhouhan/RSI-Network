@@ -34,6 +34,13 @@ def balance(source):
     return Program(tree, key, {"ast_nodes": size})
 
 
+def ub_cc(source):
+    from network_rsi.algorithms.ub_cc import check_source
+
+    check_source(source)
+    return Program(source, structure(source))
+
+
 def weights(tree, spec):
     jobs = []
     for case in spec["cases"]:
@@ -45,4 +52,4 @@ def weights(tree, spec):
     return jobs
 
 
-PARSERS = {"controller": controller, "balance": balance}
+PARSERS = {"controller": controller, "balance": balance, "ub_cc": ub_cc}

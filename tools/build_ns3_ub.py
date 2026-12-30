@@ -119,7 +119,81 @@ def toolchain_environment():
     )
     env["CMAKE_TOOLCHAIN_FILE"] = str(TOOLCHAIN_FILE)
     env["CMAKE_GENERATOR"] = "Ninja"
+    env["CXXFLAGS"] = " ".join(linux_cxx_flags())
+    env["LDFLAGS"] = " ".join(str(p) for p in linux_runtime_libs())
     return env
+
+
+def linux_cxx_flags():
+    sysroot = BUILD / "sys"
+    include = sysroot / "usr/include"
+    return [
+        "-stdlib=libstdc++", "-nostdinc++",
+        "-isystem", str(include / "c++/12"),
+        "-isystem", str(include / "x86_64-linux-gnu/c++/12"),
+        "-isystem", str(include / "x86_64-linux-gnu"),
+        "-isystem", str(include),
+    ]
+
+
+def linux_runtime_libs():
+    sysroot = BUILD / "sys"
+    return (
+        sysroot / "usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.30",
+        sysroot / "lib/x86_64-linux-gnu/libgcc_s.so.1",
+        sysroot / "lib/x86_64-linux-gnu/libc.so.6",
+        sysroot / "lib/x86_64-linux-gnu/libm.so.6",
+    )
+
+
+def install_cc_plugin_hook(home: Path):
+    """Add the optional dlopen policy hook and expose DCQCN internals to plugins."""
+
+    cc = home / "src/unified-bus/model/protocol/ub-congestion-control.cc"
+    header = home / "src/unified-bus/model/protocol/ub-dcqcn.h"
+    text = cc.read_text(encoding="utf8")
+    if "RSI_UB_CC_PLUGIN" not in text:
+        marker = '#include "ns3/ub-transport.h"\n'
+        if marker not in text:
+            raise SystemExit("unexpected ns-3-UB congestion-control source layout")
+        text = text.replace(
+            marker,
+            marker + "#include <cstdio>\n#include <cstdlib>\n#include <dlfcn.h>\n",
+            1,
+        )
+        signature = "Ptr<UbCongestionControl> UbCongestionControl::Create(UbNodeType_t nodeType)\n{\n"
+        if signature not in text:
+            raise SystemExit("unexpected UbCongestionControl::Create definition")
+        plugin_block = """    if (const char* plugin = std::getenv("RSI_UB_CC_PLUGIN"); plugin != nullptr && *plugin != '\\0')
+    {
+        using Factory = UbCongestionControl* (*)(int);
+        void* handle = dlopen(plugin, RTLD_NOW | RTLD_LOCAL);
+        if (handle == nullptr)
+        {
+            std::fprintf(stderr, "RSI_UB_CC_PLUGIN load failed: %s\\n", dlerror());
+            std::abort();
+        }
+        auto factory = reinterpret_cast<Factory>(dlsym(handle, "rsi_create_cc"));
+        if (factory == nullptr)
+        {
+            std::fprintf(stderr, "RSI_UB_CC_PLUGIN has no rsi_create_cc factory: %s\\n", dlerror());
+            std::abort();
+        }
+        UbCongestionControl* instance = factory(static_cast<int>(nodeType));
+        if (instance == nullptr)
+        {
+            std::fprintf(stderr, "RSI_UB_CC_PLUGIN factory returned null for node type %d\\n",
+                         static_cast<int>(nodeType));
+            std::abort();
+        }
+        return Ptr<UbCongestionControl>(instance, false);
+    }
+"""
+        text = text.replace(signature, signature + plugin_block, 1)
+        cc.write_text(text, encoding="utf8")
+    hdr = header.read_text(encoding="utf8")
+    if "\n  private:\n" in hdr:
+        header.write_text(hdr.replace("\n  private:\n", "\n  protected:\n"), encoding="utf8")
 
 
 def configure_and_build(home: Path, jobs: int, env, cmake: Path, *, reconfigure=False):
@@ -132,7 +206,7 @@ def configure_and_build(home: Path, jobs: int, env, cmake: Path, *, reconfigure=
                 sys.executable,
                 home / "ns3",
                 "configure",
-                "--enable-modules=network;core;stats;point-to-point",
+                "--enable-modules=network;core;stats;point-to-point;unified-bus",
                 "--disable-examples",
                 "--disable-tests",
                 "--disable-werror",
@@ -157,11 +231,16 @@ def configure_and_build(home: Path, jobs: int, env, cmake: Path, *, reconfigure=
             "network",
             "stats",
             "point-to-point",
+            "unified-bus",
+            "scratch_ub-quick-example",
         ],
         env=env,
     )
     libs = []
-    for module in ("core", "network", "stats", "point-to-point"):
+    for module in (
+        "core", "network", "stats", "point-to-point", "applications", "bridge",
+        "config-store", "internet", "traffic-control", "unified-bus",
+    ):
         matches = sorted((home / "build/lib").glob(f"libns3.*-{module}.so"))
         if not matches:
             raise SystemExit(f"missing library for module {module}")
@@ -181,9 +260,11 @@ def compile_scenario(home: Path, libs, env):
             "-O2",
             "-DRSI_GUEST",
             "-std=c++20",
+            *linux_cxx_flags(),
             f"-I{home / 'build/include'}",
             ROOT / "ns3/network-rsi.cc",
             *libs,
+            *map(str, linux_runtime_libs()),
             "-o",
             target,
         ],
@@ -226,6 +307,31 @@ def make_guest_image(scenario: Path, libs):
     return GUEST_IMAGE
 
 
+def make_cc_guest_image(home: Path, libs):
+    """Base image for UB case runs; case files and plugin are appended per run."""
+
+    image = VM / "ns3ub_cc.cpio"
+    entries = [
+        ("lib", 0o040755, b""),
+        ("bin", 0o040755, b""),
+        ("tmp", 0o040777, b""),
+        ("bin/busybox", 0o100755, (BUILD / "sys/bin/busybox").read_bytes()),
+    ]
+    for name in (
+        "libstdc++.so.6", "libgcc_s.so.1", "libc.so.6", "libm.so.6",
+        "ld-linux-x86-64.so.2", "libdl.so.2", "libpthread.so.0",
+    ):
+        entries.append(("lib/" + name, 0o100755, syslib(name).read_bytes()))
+    for lib in libs:
+        entries.append(("lib/" + lib.name, 0o100755, lib.read_bytes()))
+    executable = home / "build/scratch/ns3.44-ub-quick-example"
+    if not executable.is_file():
+        raise SystemExit("missing ub-quick-example executable; build scratch_ub-quick-example first")
+    entries.append(("ub-quick-example", 0o100755, executable.read_bytes()))
+    image.write_bytes(cpio(entries))
+    return image
+
+
 def smoke(image: Path):
     job = b"100 100 100 200 70 20 95 48 48 17 0.5\n"
     rows = boot(image.read_bytes() + cpio([("jobs", 0o100400, job)]), 1, 180, memory=1024)
@@ -257,11 +363,18 @@ def main():
     ensure_python3_alias()
     env = toolchain_environment()
     started = time.time()
+    install_cc_plugin_hook(home)
     libs = configure_and_build(
         home, args.jobs, env, cmake, reconfigure=args.reconfigure
     )
-    scenario = compile_scenario(home, libs, env)
-    image = make_guest_image(scenario, libs)
+    small_names = {"core", "network", "stats", "point-to-point"}
+    small_libs = [
+        lib for lib in libs
+        if any(lib.name.endswith("-" + module + ".so") for module in small_names)
+    ]
+    scenario = compile_scenario(home, small_libs, env)
+    image = make_guest_image(scenario, small_libs)
+    cc_image = make_cc_guest_image(home, libs)
     if not args.skip_smoke:
         smoke(image)
     (OUT / "build.json").write_text(
@@ -271,6 +384,8 @@ def main():
                 "libraries": [lib.name for lib in libs],
                 "scenario": str(scenario),
                 "guest_image": str(image),
+                "ub_guest_image": str(cc_image),
+                "modules": [lib.name for lib in libs],
                 "seconds": round(time.time() - started, 1),
             },
             indent=2,

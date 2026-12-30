@@ -24,6 +24,7 @@ from network_rsi.core.specs import (
 )
 from network_rsi.evaluation import OBJECTIVES
 from network_rsi.executors import ns3_ub
+from network_rsi.executors import ub as ub_exec
 from network_rsi.executors import qp_backend
 
 
@@ -91,7 +92,7 @@ class Catalog:
             for task in self.tasks.values()
         }
         self.scenarios = {s.format: s for s in (scenario_defs.MOE, scenario_defs.ROUTES,
-                                                scenario_defs.INCAST)}
+                                                scenario_defs.INCAST, scenario_defs.UB)}
         self.seeds = {}
         for task in self.tasks.values():
             for name, seed in task.seeds.items():
@@ -107,7 +108,7 @@ class Catalog:
                 executors.RUNTIME_LB,
             ),
             "alibaba_qp": (qp_backend.POLICY,),
-            "ns3_ub": ns3_ub.ADAPTERS,
+            "ns3_ub": (*ns3_ub.ADAPTERS, ub_exec.DCQCN),
         }
         for environment, backend in adapter_groups.items():
             for adapter in backend:

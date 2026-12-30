@@ -1,0 +1,15 @@
+mode: evolve
+task: ub.dcqcn.v1
+algorithm:
+  initial: dcqcn
+  baseline: dcqcn
+scenario:
+  type: ub_case
+  spec: ../network_rsi/scenarios/ub.json
+environment: ns3_ub
+evaluation: ub_task_latency
+evolution:
+  engine: adrs
+  iterations: 1
+  islands: 1
+  migration_interval: 5

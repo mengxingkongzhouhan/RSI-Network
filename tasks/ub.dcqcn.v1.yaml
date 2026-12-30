@@ -1,0 +1,23 @@
+id: ub.dcqcn.v1
+suffix: .cc
+parser: ub_cc
+builder: ub_dcqcn_plugin
+
+evolution:
+  kind: congestion_control
+  language: cpp
+  prompt: tasks/prompts/ub_dcqcn.txt
+  api_header: ns3/ub-dcqcn-api.h
+  workloads: fast UB DCQCN task completion
+  rewrite: Return one complete C++ plugin source file in a fenced cpp block.
+  diff_rewrite: Use OpenEvolve SEARCH/REPLACE diffs on the complete C++ plugin.
+  duplicate: "Duplicate or trivial DCQCN plugin change. Change the control logic."
+  max_code_length: 64000
+  max_tokens: 8192
+  timeout: 240
+  top_programs: 1
+  allow_diff: true
+
+seeds:
+  dcqcn:
+    file: network_rsi/algorithms/ub_dcqcn_seed.cc

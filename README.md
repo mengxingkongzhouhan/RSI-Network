@@ -266,7 +266,18 @@ python -m venv .venv
 .\.venv\Scripts\python.exe tools\build_ns3_ub.py --ns3-home <ns-3-ub 源码目录>
 ```
 
-脚本用 Zig 交叉编译 ns-3-UB 的 core/network/stats/point-to-point 模块和本项目场景，生成 `.local/ns3-ub/network-rsi` 与 `.local/guest/ns3ub.cpio`，原有 base.cpio 保持不变。随后把实验 YAML 的 `environment` 改为 `ns3_ub` 即可；仓库提供 [ns3_ub_balance.yaml](experiments/ns3_ub_balance.yaml) 和 [ns3_ub_moe.yaml](experiments/ns3_ub_moe.yaml) 两个对照配置。
+脚本用 Zig 交叉编译 ns-3-UB 的 core/network/stats/point-to-point/unified-bus 模块、本项目场景和 `ub-quick-example`，生成 `.local/ns3-ub/network-rsi`、`.local/guest/ns3ub.cpio` 与 `.local/guest/ns3ub_cc.cpio`，原有 base.cpio 保持不变。它还会给 ns-3-UB 的 `UbCongestionControl::Create` 增加可选的 `RSI_UB_CC_PLUGIN` 动态插件入口；未设置该环境变量时仍使用原生 CAQM/DCQCN。随后把实验 YAML 的 `environment` 改为 `ns3_ub` 即可；仓库提供 [ns3_ub_balance.yaml](experiments/ns3_ub_balance.yaml) 和 [ns3_ub_moe.yaml](experiments/ns3_ub_moe.yaml) 两个对照配置。
+
+### ns-3-UB DCQCN 算法替换
+
+`ub.dcqcn.v1` 任务把候选源码编译为 Linux 共享库，在 guest 内由 ns-3-UB 的 `RSI_UB_CC_PLUGIN` 入口加载。候选继承 `ns3::UbHostDcqcn` / `ns3::UbSwitchDcqcn`，可重写 DCQCN 的发送端、接收端和交换机 hook；种子是原版 DCQCN 的空子类封装，见 [ub_dcqcn_seed.cc](network_rsi/algorithms/ub_dcqcn_seed.cc)。快速验证：
+
+```powershell
+.\.venv\Scripts\python.exe run.py --experiment experiments\ub_dcqcn_run.yaml
+.\.venv\Scripts\python.exe run.py --experiment experiments\ub_dcqcn_evolve.yaml --live --iterations 3
+```
+
+当前快速 case 只用于验证插件加载、任务完成和进化闭环；它还不是论文级 DCQCN 性能基准。`scenario: ub_case` 的 case 定义在 [ub.json](network_rsi/scenarios/ub.json)。
 
 **Linux / WSL** 可直接用系统 ns-3。Debian 12 可安装 g++、pkg-config、libns3-dev、libgsl-dev、python3-dev、python3-venv。进入本项目目录后执行以下命令。
 

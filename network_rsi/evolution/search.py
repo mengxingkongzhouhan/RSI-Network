@@ -69,6 +69,8 @@ def worker_context(folder, profile, diff=False):
     env = dict(
         RSI_RUN=str(folder),
         RSI_TASK=profile.kind,
+        RSI_LANGUAGE=profile.language,
+        RSI_CODE_LIMIT=str(profile.max_code_length),
         RSI_DIFF=str(int(diff)),
         PYTHONUTF8="1",
     )

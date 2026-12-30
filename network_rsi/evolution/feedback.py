@@ -9,7 +9,7 @@ from network_rsi.evolution.trials import record, trials_dir
 
 def latest_feedback():
     folder = trials_dir()
-    if folder and os.getenv("RSI_TASK") in ("whole", "fabric"):
+    if folder and os.getenv("RSI_TASK") in ("whole", "fabric", "congestion_control"):
         history = []
         for p in sorted(folder.glob("*.json"))[-12:]:
             t = json.loads(p.read_text(encoding="utf8"))
@@ -50,7 +50,7 @@ def install_feedback():
     class FeedbackLLM(OpenAILLM):
         def __init__(self, model_cfg=None):
             super().__init__(model_cfg)
-            if os.getenv("RSI_TASK") in ("whole", "fabric"):
+            if os.getenv("RSI_TASK") in ("whole", "fabric", "congestion_control"):
                 self.client.max_retries = 0
 
         async def generate_with_context(self, system_message, messages, **kwargs):
@@ -71,8 +71,12 @@ def install_feedback():
                 response = prior["response"]
             else:
                 response = await super().generate_with_context(system_message, messages, **kwargs)
-            whole = os.getenv("RSI_TASK") == "whole"
-            if whole or os.getenv("RSI_TASK") in ("routing", "fabric"):
+            default_language = "cpp" if os.getenv("RSI_TASK") in ("whole", "congestion_control") else "python"
+            language = os.getenv("RSI_LANGUAGE", default_language)
+            record_response = os.getenv("RSI_TASK") in (
+                "whole", "routing", "fabric", "congestion_control"
+            )
+            if record_response:
                 with (trials_dir().parent / "responses.jsonl").open("a", encoding="utf8") as f:
                     f.write(json.dumps({"model": self.model, "response": response}) + "\n")
             # ADRS drops these two cases before calling evaluate().
@@ -81,12 +85,12 @@ def install_feedback():
                 if not extract_diffs(response or ""):
                     record("", rejection="Expected SEARCH/REPLACE blocks")
                 return response or ""
-            if whole:
-                from network_rsi.algorithms.cpp_controller import LIMIT
-            limit = LIMIT if whole else MAX_CHARS
-            code = parse_full_rewrite(response or "", "cpp" if whole else "python")
+            limit = int(
+                os.getenv("RSI_CODE_LIMIT", "32000" if language == "cpp" else str(MAX_CHARS))
+            )
+            code = parse_full_rewrite(response or "", "cpp" if language == "cpp" else "python")
             if not code:
-                record("", rejection="Empty reply. Return a cpp block defining Policy." if whole else
+                record("", rejection="Empty reply. Return a complete cpp block." if language == "cpp" else
                        f"Empty reply. Return one Python code block defining weight_a.")
             elif len(code) > limit:
                 record(code, rejection=f"Policy has {len(code)} characters, limit {limit}. Shorten it.")
