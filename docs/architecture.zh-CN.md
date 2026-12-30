@@ -1,12 +1,12 @@
 # RSI-Network 模块化实验框架
 
-当前五类实验模块共用一个编排入口，支持原生 ns-3.37、基于 ns-3.44 源码的 ns-3-UB 兼容后端和 [Alibaba RDMA 仿真后端](rdma-ep128.md)。真实网络通过 `environments/*.yaml` 的 `kind: real_network` 与 `RealNetworkDriver` 适配器接入；本仓库提供接口和生命周期，不包含具体硬件的驱动实现。
+当前五类实验模块共用一个编排入口，内置仿真后端是基于 ns-3.44 源码的 ns-3-UB；旧 ns-3.37 与 Alibaba QP 后端已移除。真实网络通过 `environments/*.yaml` 的 `kind: real_network` 与 `RealNetworkDriver` 适配器接入；本仓库提供接口和生命周期，不包含具体硬件的驱动实现。
 
 | 可替换部分 | 实现 | 当前接口 |
 |---|---|---|
 | 算法 | [algorithms/formats.py](../network_rsi/algorithms/formats.py)、[builders.py](../network_rsi/builders.py) | parser 把源码转换为 `Program`，Builder 把 `Program` 转换为 `Artifact` |
 | 场景 | [scenarios/catalog.py](../network_rsi/scenarios/catalog.py) | `prepare` 固化输入和种子清单，`cases` 按分组取数据 |
-| 执行 | [executors/ns3.py](../network_rsi/executors/ns3.py)、[executors/qp_backend.py](../network_rsi/executors/qp_backend.py)、[executors/real_network.py](../network_rsi/executors/real_network.py) | `Environment` 的 `deploy / collect / rollback / teardown` 生命周期 |
+| 执行 | [executors/ns3.py](../network_rsi/executors/ns3.py)（ns3_ub 的共享适配器）、[executors/real_network.py](../network_rsi/executors/real_network.py) | `Environment` 的 `deploy / collect / rollback / teardown` 生命周期 |
 | 评估 | [evaluation/objectives.py](../network_rsi/evaluation/objectives.py) | `score` 处理配对观测，`rescore` 读取归档重评 |
 | 进化 | [core/search.py](../network_rsi/core/search.py)、[evolution/search.py](../network_rsi/evolution/search.py) | `SearchEngine` 协议只接收开发集反馈，不拥有运行和官方归档 |
 
@@ -20,7 +20,7 @@
 |---|---|
 | 内置场景和进化起点 | 场景配置在 `scenarios/*.json`，C++ 和 Python 初始源码统一在 [algorithms/](../network_rsi/algorithms/) |
 | 算法任务与提示词 | [tasks/](../tasks/) 下的 YAML 任务定义，提示词模板在 [tasks/prompts/](../tasks/prompts/)；OpenEvolve 基础配置在 `evolution/config.yaml` |
-| 运行环境 | [environments/](../environments/) 下的 YAML（当前为 `ns3`、`ns3_ub` 和 `alibaba_qp`），后端实现在 `executors/` |
+| 运行环境 | [environments/](../environments/) 下的 YAML（当前为 `ns3_ub`；真实网络使用 `kind: real_network`），后端实现在 `executors/` |
 | CLI 默认实验 | [presets/](../presets/) 下的 YAML 模板 |
 
 仓库内 YAML 文件的相对路径以各自所在目录为基准。命令行和 YAML 中的路径直接按当前位置解析，不再做旧路径映射。
@@ -49,9 +49,9 @@ flowchart LR
 
 | 模块 | 负责什么 | 可以独立更换的例子 |
 |---|---|---|
-| 算法与任务接口 `algorithms` | 任务定义可见状态、允许动作、触发事件、状态生命周期和限制。算法包实现其中一种接口，声明版本和能力要求 | 全局拥塞控制器、RDMA 发送端、路径选择器 |
+| 算法与任务接口 `algorithms` | 任务定义可见状态、允许动作、触发事件、状态生命周期和限制。算法包实现其中一种接口，声明版本和能力要求 | 全局拥塞控制器、路径选择器、DCQCN 插件 |
 | 场景 `scenarios` | 组合拓扑、工作负载、计算依赖、随机种子和开发/验证划分，生成可复用的场景清单 | MoE、Incast、流量回放 |
-| 执行 `executors` | 检查目标能力、构建或装载算法、准备环境、运行、采集观测、清理或回滚 | 当前 ns-3、RDMA 仿真器、实验室集群 |
+| 执行 `executors` | 检查目标能力、构建或装载算法、准备环境、运行、采集观测、清理或回滚 | ns3_ub、真实网络接口 |
 | 评估 `evaluation` | 检查数据完整性与可比性，从存档计算指标、约束和可选的综合分 | 批次时延、FCT、链路利用率、公平性 |
 | 进化 `evolution` | 生成候选，管理搜索预算、父本、岛屿、迁移、历史反馈和停止条件 | ADRS、其他搜索器、固定候选列表 |
 
@@ -152,7 +152,6 @@ evolution:
 | `lb.weight.v1` | `equal_split` 或受限 Python 表达式 | `two_path` | `flow_counts` | `routing_quality` |
 | `lb.ep128.v1` | `trace_random` 或相同签名的 `weight_a` | `moe_ep128` | `batch_times` | `batch_latency` |
 | `lb.global.v1` | `two_choice`、`random_l1` 或完整 C++ 策略文件 | `moe_ep128` | `batch_times` | `batch_latency` |
-| `cc.rdma.policy.v1` | [DCQCN 种子](../network_rsi/algorithms/dcqcn.cpp) 或自定义发送端 | `incast_ep128` | `batch_times` | `incast_latency` |
 
 1. **换算法或流量**。已有接口只需换文件路径。场景文件沿用 [MoE](../network_rsi/scenarios/moe.json) 或 [双路径](../network_rsi/scenarios/scenarios.json) 的结构。两种拓扑目前固定在对应的 ns-3 场景中。扩展场景格式时注册 `Scenario`，清单按场景名和随机种子标识样本，开发与验证种子互斥。
 2. **换执行环境**。实现 `Environment` 生命周期（默认的 `run` 可被 `deploy/collect/rollback/teardown` 覆盖），在 [core/catalog.py](../network_rsi/core/catalog.py) 的插件目录注册。每条观测附带 `case` 或 `name` 以及 `seed`，按清单顺序返回。算法错误抛出 `InvalidCandidate`，环境故障单独报错。真实网络环境实现 `RealNetworkDriver` 协议，由 `kind: real_network` 的 YAML 通过 driver 工厂加载。可替换后端示例见[测试](../tests/test_experiments.py)与[测试](../tests/test_extensions.py)。

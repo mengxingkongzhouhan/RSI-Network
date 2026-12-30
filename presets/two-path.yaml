@@ -5,7 +5,7 @@ algorithm:
 scenario:
   type: two_path
   spec: ../network_rsi/scenarios/scenarios.json
-environment: ns3
+environment: ns3_ub
 evaluation: routing_quality
 evolution:
   engine: adrs

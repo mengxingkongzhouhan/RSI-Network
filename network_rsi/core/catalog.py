@@ -4,7 +4,7 @@ from dataclasses import replace
 from functools import partial
 
 from network_rsi import builders as builder_registry
-from network_rsi import executors, scenarios as scenario_defs
+from network_rsi import scenarios as scenario_defs
 from network_rsi.algorithms import formats
 from network_rsi.core.experiment import (
     SPLITS,
@@ -25,7 +25,6 @@ from network_rsi.core.specs import (
 from network_rsi.evaluation import OBJECTIVES
 from network_rsi.executors import ns3_ub
 from network_rsi.executors import ub as ub_exec
-from network_rsi.executors import qp_backend
 
 
 def filter_spec(spec, selection):
@@ -101,13 +100,6 @@ class Catalog:
                 self.seeds[name] = (task.id, seed.read)
         self.adapters = {}
         adapter_groups = {
-            "ns3": (
-                executors.ROUTING,
-                executors.MOE,
-                executors.FABRIC_BALANCE,
-                executors.RUNTIME_LB,
-            ),
-            "alibaba_qp": (qp_backend.POLICY,),
             "ns3_ub": (*ns3_ub.ADAPTERS, ub_exec.DCQCN),
         }
         for environment, backend in adapter_groups.items():

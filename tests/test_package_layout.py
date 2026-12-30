@@ -29,7 +29,6 @@ class PackageLayoutTests(unittest.TestCase):
             "network_rsi.executors.simulator",
             "network_rsi.executors.runtime_lb",
             "network_rsi.executors.moe_balance",
-            "network_rsi.executors.qp_backend",
             "network_rsi.executors.two_path",
             "network_rsi.executors.moe_eval",
             "network_rsi.executors.ns3_ub",
@@ -133,8 +132,11 @@ class PackageLayoutTests(unittest.TestCase):
         from network_rsi.core.specs import load_environments, load_preset
 
         environments = load_environments()
-        self.assertIn("ns3", environments)
         self.assertIn("ns3_ub", environments)
+        self.assertNotIn("ns3", environments)
+        self.assertNotIn("alibaba_qp", environments)
+        self.assertNotIn(("ns3", "cc.global.v1"), registry.ENVIRONMENTS)
+        self.assertNotIn(("alibaba_qp", "cc.rdma.policy.v1"), registry.ENVIRONMENTS)
         self.assertIsNotNone(registry.ENVIRONMENTS.get(("ns3_ub", "cc.global.v1")))
         self.assertIsNotNone(registry.ENVIRONMENTS.get(("ns3_ub", "lb.weight.v1")))
         for alias in ("default", "two-path", "moe-evolve"):

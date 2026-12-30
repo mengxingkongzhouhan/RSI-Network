@@ -10,15 +10,10 @@
 | 全局拥塞控制 | [ep128.cpp](network_rsi/algorithms/ep128.cpp) | 同左 |
 | 双路径权重 | [initial_program.py](network_rsi/algorithms/initial_program.py) | [balance.py](network_rsi/algorithms/balance.py) |
 | EP128 权重 | — | [balance.py](network_rsi/algorithms/balance.py) |
-| RDMA 发送端 | — | [dcqcn.cpp](network_rsi/algorithms/dcqcn.cpp) |
 
 [lb-random.cpp](network_rsi/algorithms/lb-random.cpp) 和 [trace_random.py](network_rsi/algorithms/trace_random.py) 提供随机选路对照。
 
 进化任务由 [tasks/](tasks/) 下的 YAML 定义，每份包含 `parser`、`seeds`、`evolution`（提示词模板、离线候选、代码长度、token 上限、diff 开关等）以及可选的默认实验。新增或调整同类任务只需修改配置和 [tasks/prompts/](tasks/prompts/) 模板，不需要改 `evolution/search.py`；底层 parser 通过 `formats.PARSERS` 接口注册，场景和执行后端仍由各自插件提供。
-
-[DCQCN 整算法进化报告](output/dcqcn-incast/index.html) · [进化配置](experiments/dcqcn_evolve.yaml) · [拥塞流量定义](network_rsi/scenarios/incast.json)
-
-在上面配置中使用 `cc.rdma.policy.v1` 进化完整的每 QP 发送端算法。先按 [RDMA 部署说明](docs/rdma-ep128.md) 构建带 `qp-adapter.h` 的版本。运行 `.\run.cmd --experiment experiments/dcqcn_evolve.yaml --mode run` 可在本地测量 DCQCN 种子。加速比使用原始耗时除以新耗时，开发集按耗时 80%、峰值队列 20% 的加权几何平均选优。运行 `.\run.cmd --experiment experiments/dcqcn_evolve.yaml --live` 会重新发起 3 轮付费请求。
 
 [完整负载均衡实测报告](output/lb-full/index.html) · [逐场景与逐轮数据](output/lb-full/summary.json) · [第 10 轮入选策略](experiments/reference/balance_full.cpp)
 
@@ -192,14 +187,14 @@ $env:TEST_ADRS = '1'
 run.py / run.cmd                解析命令行，启动实验或离线重评
 openevolve/                     内置 ADRS 进化引擎，含种群管理、采样与工作进程
 tasks/                          算法任务：接口、parser、提示词、种子、限制
-environments/                   运行环境定义（ns3、ns3_ub、alibaba_qp，或 kind: real_network）
+environments/                   运行环境定义（当前 ns3_ub；真实网络用 kind: real_network）
 presets/                        CLI 默认实验模板
 experiments/                    YAML 实验配置
 network_rsi/
   core/                         类型化配置、插件目录、执行器、归档与核心生命周期
   algorithms/                   算法解析、种子、源码检查与 C++ 编译
   scenarios/                    双路径、MoE、Incast、拓扑和场景文件
-  executors/                    原生 ns-3、Alibaba QP 与 QEMU 运行环境
+  executors/                    ns3_ub 共享适配器、真实网络接口与 QEMU 运行环境
   builders.py                   源码 Program → Artifact 的编译/转换
   evaluation/                   评分函数和历史观测重评
   evolution/                    ADRS 搜索、模型配置、回调和历史反馈
@@ -246,7 +241,7 @@ runs/                           运行记录，Git 忽略
 
 仓库已内置 [ADRS 版 OpenEvolve](openevolve/README.md)，推荐 Python 3.12。只需安装 [requirements.txt](requirements.txt) 中的运行依赖，无需单独安装进化引擎。Windows 启动器优先使用项目自己的 `.venv`，找不到时使用 PATH 中的 Python。
 
-**Windows x64** 使用独立 Linux 来宾系统。已在当前机器配置好 .local/guest/，无需 WSL、管理员权限或系统配置变更。每批次由 QEMU 以软件模拟方式启动一次，无网卡、共享文件夹或持久磁盘。Linux 客户机只接收校验过的数字列表。默认后端使用 Debian 12 的 ns-3.37；另有一个从 ns-3-UB / ns-3.44 源码交叉构建的 `ns3_ub` 后端，使用独立镜像和同一套 RSI 场景。
+**Windows x64** 使用独立 Linux 来宾系统。已在当前机器配置好 .local/guest/，无需 WSL、管理员权限或系统配置变更。每批次由 QEMU 以软件模拟方式启动一次，无网卡、共享文件夹或持久磁盘。Linux 客户机只接收校验过的数字列表。当前唯一的内置仿真后端是从 ns-3-UB / ns-3.44 源码交叉构建的 `ns3_ub`；旧的 ns-3.37 和 Alibaba QP 后端已移除。真实网络通过 `kind: real_network` 接口接入。
 
 修改 C++ 后，或在另一台 Windows 机器首次安装时，用 Python 3.12、7-Zip 与系统 tar 运行以下命令：
 

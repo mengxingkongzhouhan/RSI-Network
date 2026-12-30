@@ -6,7 +6,7 @@ algorithm:
 scenario:
   type: moe_ep128
   spec: ../network_rsi/scenarios/moe.json
-environment: ns3
+environment: ns3_ub
 evaluation: batch_latency
 evolution:
   engine: adrs
