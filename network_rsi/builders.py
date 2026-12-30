@@ -16,10 +16,11 @@ def _build_time(started):
     return time.monotonic() - started
 
 
-def _binary(payload: bytes, program: Program, started) -> Artifact:
+def _binary(payload, program: Program, started, raw: bytes | None = None) -> Artifact:
+    data = payload if raw is None else raw
     return Artifact(
         payload,
-        sha256(payload).hexdigest(),
+        sha256(data).hexdigest(),
         {**program.metadata, "build_seconds": _build_time(started)},
     )
 
@@ -47,7 +48,7 @@ def runtime_router(program: Program) -> Artifact:
         binary = cc.compile_policy(program.payload, routing=True)
     except cc.Rejected as exc:
         raise InvalidCandidate(str(exc)) from exc
-    return _binary(Router(binary), program, started)
+    return _binary(Router(binary), program, started, binary)
 
 
 def rdma_controller(program: Program) -> Artifact:

@@ -109,6 +109,15 @@ class ExtensionTests(unittest.TestCase):
             self.assertEqual(built.payload, b"ELF")
             self.assertEqual(len(built.digest), 64)
             self.assertIn("build_seconds", built.metadata)
+            with patch.object(cc, "compile_policy", return_value=b"ELF") as compile_policy:
+                router = builders.runtime_router(program)
+            self.assertEqual(router.payload.binary, b"ELF")
+            self.assertEqual(len(router.digest), 64)
+            compile_policy.assert_called_once_with(program.payload, routing=True)
+            with patch.object(cc, "compile_policy", return_value=b"ELF") as compile_policy:
+                rdma = builders.rdma_controller(program)
+            self.assertEqual(rdma.payload, b"ELF")
+            compile_policy.assert_called_once_with(program.payload, rdma=True)
 
     def test_search_engine_protocol(self):
         from network_rsi.evolution.search import build_search
