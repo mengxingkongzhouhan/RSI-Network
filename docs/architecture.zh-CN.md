@@ -1,6 +1,6 @@
 # RSI-Network 模块化实验框架
 
-当前五类实验模块共用一个编排入口，支持原生 ns-3.37 和 [Alibaba RDMA 仿真后端](rdma-ep128.md)。真实网络通过 `environments/*.yaml` 的 `kind: real_network` 与 `RealNetworkDriver` 适配器接入；本仓库提供接口和生命周期，不包含具体硬件的驱动实现。
+当前五类实验模块共用一个编排入口，支持原生 ns-3.37、基于 ns-3.44 源码的 ns-3-UB 兼容后端和 [Alibaba RDMA 仿真后端](rdma-ep128.md)。真实网络通过 `environments/*.yaml` 的 `kind: real_network` 与 `RealNetworkDriver` 适配器接入；本仓库提供接口和生命周期，不包含具体硬件的驱动实现。
 
 | 可替换部分 | 实现 | 当前接口 |
 |---|---|---|
@@ -20,7 +20,7 @@
 |---|---|
 | 内置场景和进化起点 | 场景配置在 `scenarios/*.json`，C++ 和 Python 初始源码统一在 [algorithms/](../network_rsi/algorithms/) |
 | 算法任务与提示词 | [tasks/](../tasks/) 下的 YAML 任务定义，提示词模板在 [tasks/prompts/](../tasks/prompts/)；OpenEvolve 基础配置在 `evolution/config.yaml` |
-| 运行环境 | [environments/](../environments/) 下的 YAML（当前为 `ns3` 和 `alibaba_qp`），后端实现在 `executors/` |
+| 运行环境 | [environments/](../environments/) 下的 YAML（当前为 `ns3`、`ns3_ub` 和 `alibaba_qp`），后端实现在 `executors/` |
 | CLI 默认实验 | [presets/](../presets/) 下的 YAML 模板 |
 
 仓库内 YAML 文件的相对路径以各自所在目录为基准。命令行和 YAML 中的路径直接按当前位置解析，不再做旧路径映射。

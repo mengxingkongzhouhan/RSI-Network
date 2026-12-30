@@ -1,0 +1,15 @@
+mode: compare
+task: cc.global.v1
+algorithm:
+  baseline: ../ns3/examples/direct.cpp
+  initial: ../network_rsi/algorithms/ep128.cpp
+scenario:
+  type: moe_ep128
+  spec: ../network_rsi/scenarios/moe.json
+environment: ns3_ub
+evaluation: batch_latency
+evolution:
+  engine: adrs
+  iterations: 1
+  islands: 1
+  migration_interval: 5

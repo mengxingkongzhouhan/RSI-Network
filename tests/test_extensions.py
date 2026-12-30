@@ -30,6 +30,7 @@ from network_rsi.core.specs import (
     parse_experiment,
 )
 from network_rsi.executors.real_network import RealNetworkEnvironment
+from network_rsi.executors import guest
 
 
 class FakeDriver:
@@ -93,6 +94,13 @@ class ExtensionTests(unittest.TestCase):
             driver.log,
             [("deploy", "canary", "winner"), ("rollback", "canary"), ("teardown", "canary")],
         )
+
+    def test_guest_image_selection_is_scoped(self):
+        previous = guest._ACTIVE_IMAGE, guest._ACTIVE_MEMORY
+        with guest.use_guest(self.root / "ns3ub.cpio", memory=1024):
+            self.assertEqual(guest._ACTIVE_IMAGE, self.root / "ns3ub.cpio")
+            self.assertEqual(guest._ACTIVE_MEMORY, 1024)
+        self.assertEqual((guest._ACTIVE_IMAGE, guest._ACTIVE_MEMORY), previous)
 
     def test_identity_and_controller_builder(self):
         program = Program("struct Policy { void decide(); };", "fp", {"ast_nodes": 3})

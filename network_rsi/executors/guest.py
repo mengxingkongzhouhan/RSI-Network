@@ -1,4 +1,5 @@
 """Run a batch in a disposable Linux guest. No NIC, shared folders or persistent disk."""
+from contextlib import contextmanager
 import json
 import os
 import re
@@ -7,6 +8,26 @@ import tempfile
 from pathlib import Path
 
 from network_rsi.executors.simulator import VM
+
+
+_ACTIVE_IMAGE = VM / "base.cpio"
+_ACTIVE_MEMORY = 256
+
+
+@contextmanager
+def use_guest(image, *, memory=256):
+    """Select the initramfs used by this process's guest runs.
+
+    The runner dispatches candidates sequentially; worker threads inside
+    ``measure`` inherit the same process-wide selection.
+    """
+    global _ACTIVE_IMAGE, _ACTIVE_MEMORY
+    previous = _ACTIVE_IMAGE, _ACTIVE_MEMORY
+    _ACTIVE_IMAGE, _ACTIVE_MEMORY = Path(image), int(memory)
+    try:
+        yield
+    finally:
+        _ACTIVE_IMAGE, _ACTIVE_MEMORY = previous
 
 
 def cpio(entries):
@@ -43,8 +64,13 @@ def run_guest(batch, *, moe_data=None, controller=None):
             raise ValueError("expected Linux controller and matching policy trace")
         extra.append(("controller", 0o100555, controller))
     jobs = "".join(" ".join(line)+"\n" for line in batch).encode()
-    image = (VM/"base.cpio").read_bytes()+cpio([("jobs",0o100400,jobs), *extra])
-    return boot(image, len(batch), 120 if controller else 300 if extra else 25+10*len(batch))
+    image = _ACTIVE_IMAGE.read_bytes()+cpio([("jobs",0o100400,jobs), *extra])
+    return boot(
+        image,
+        len(batch),
+        120 if controller else 300 if extra else 25+10*len(batch),
+        memory=_ACTIVE_MEMORY,
+    )
 
 
 def boot(image, count, timeout, memory=256):

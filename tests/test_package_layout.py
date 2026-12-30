@@ -32,6 +32,7 @@ class PackageLayoutTests(unittest.TestCase):
             "network_rsi.executors.qp_backend",
             "network_rsi.executors.two_path",
             "network_rsi.executors.moe_eval",
+            "network_rsi.executors.ns3_ub",
             "network_rsi.evaluation.metrics",
             "network_rsi.evolution.adrs_callback",
             "network_rsi.evolution.feedback",
@@ -133,6 +134,9 @@ class PackageLayoutTests(unittest.TestCase):
 
         environments = load_environments()
         self.assertIn("ns3", environments)
+        self.assertIn("ns3_ub", environments)
+        self.assertIsNotNone(registry.ENVIRONMENTS.get(("ns3_ub", "cc.global.v1")))
+        self.assertIsNotNone(registry.ENVIRONMENTS.get(("ns3_ub", "lb.weight.v1")))
         for alias in ("default", "two-path", "moe-evolve"):
             with self.subTest(preset=alias):
                 config, base = load_preset(alias, iterations=1)

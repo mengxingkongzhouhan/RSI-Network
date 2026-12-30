@@ -192,7 +192,7 @@ $env:TEST_ADRS = '1'
 run.py / run.cmd                解析命令行，启动实验或离线重评
 openevolve/                     内置 ADRS 进化引擎，含种群管理、采样与工作进程
 tasks/                          算法任务：接口、parser、提示词、种子、限制
-environments/                   运行环境定义（ns3、alibaba_qp，或 kind: real_network）
+environments/                   运行环境定义（ns3、ns3_ub、alibaba_qp，或 kind: real_network）
 presets/                        CLI 默认实验模板
 experiments/                    YAML 实验配置
 network_rsi/
@@ -246,7 +246,7 @@ runs/                           运行记录，Git 忽略
 
 仓库已内置 [ADRS 版 OpenEvolve](openevolve/README.md)，推荐 Python 3.12。只需安装 [requirements.txt](requirements.txt) 中的运行依赖，无需单独安装进化引擎。Windows 启动器优先使用项目自己的 `.venv`，找不到时使用 PATH 中的 Python。
 
-**Windows x64** 使用独立 Linux 来宾系统。已在当前机器配置好 .local/guest/，无需 WSL、管理员权限或系统配置变更。每批次由 QEMU 以软件模拟方式启动一次，无网卡、共享文件夹或持久磁盘。Linux 客户机只接收校验过的数字列表。本地构建的原生 Windows ns-3.44 程序受到系统应用控制限制，本项目验收实际使用 Debian 12 的 ns-3.37。
+**Windows x64** 使用独立 Linux 来宾系统。已在当前机器配置好 .local/guest/，无需 WSL、管理员权限或系统配置变更。每批次由 QEMU 以软件模拟方式启动一次，无网卡、共享文件夹或持久磁盘。Linux 客户机只接收校验过的数字列表。默认后端使用 Debian 12 的 ns-3.37；另有一个从 ns-3-UB / ns-3.44 源码交叉构建的 `ns3_ub` 后端，使用独立镜像和同一套 RSI 场景。
 
 修改 C++ 后，或在另一台 Windows 机器首次安装时，用 Python 3.12、7-Zip 与系统 tar 运行以下命令：
 
@@ -258,6 +258,15 @@ python -m venv .venv
 ```
 
 构建器使用 tools/windows-lock.json 锁定的 QEMU、Zig、Linux 内核和 Debian 依赖。首次运行需联网下载数百 MB，建议预留 2 GB。上游若移除某版本或替换内核，需核对来源并更新版本锁，构建器会拒绝不匹配的文件。当前主机用已校验的本机缓存复建。克隆仓库不会自动携带 .local/。
+
+如需使用 ns-3-UB 改版，在已有 `.local/linux` 和 `.local/guest/kernel` 后执行：
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install cmake ninja
+.\.venv\Scripts\python.exe tools\build_ns3_ub.py --ns3-home <ns-3-ub 源码目录>
+```
+
+脚本用 Zig 交叉编译 ns-3-UB 的 core/network/stats/point-to-point 模块和本项目场景，生成 `.local/ns3-ub/network-rsi` 与 `.local/guest/ns3ub.cpio`，原有 base.cpio 保持不变。随后把实验 YAML 的 `environment` 改为 `ns3_ub` 即可；仓库提供 [ns3_ub_balance.yaml](experiments/ns3_ub_balance.yaml) 和 [ns3_ub_moe.yaml](experiments/ns3_ub_moe.yaml) 两个对照配置。
 
 **Linux / WSL** 可直接用系统 ns-3。Debian 12 可安装 g++、pkg-config、libns3-dev、libgsl-dev、python3-dev、python3-venv。进入本项目目录后执行以下命令。
 

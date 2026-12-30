@@ -23,6 +23,7 @@ from network_rsi.core.specs import (
     load_tasks,
 )
 from network_rsi.evaluation import OBJECTIVES
+from network_rsi.executors import ns3_ub
 from network_rsi.executors import qp_backend
 
 
@@ -106,6 +107,7 @@ class Catalog:
                 executors.RUNTIME_LB,
             ),
             "alibaba_qp": (qp_backend.POLICY,),
+            "ns3_ub": ns3_ub.ADAPTERS,
         }
         for environment, backend in adapter_groups.items():
             for adapter in backend:
