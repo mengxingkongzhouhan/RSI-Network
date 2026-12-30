@@ -277,7 +277,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe run.py --experiment experiments\ub_dcqcn_evolve.yaml --live --iterations 3
 ```
 
-当前快速 case 只用于验证插件加载、任务完成和进化闭环；它还不是论文级 DCQCN 性能基准。`scenario: ub_case` 的 case 定义在 [ub.json](network_rsi/scenarios/ub.json)。
+当前默认 case 是从 `dcqcn-paper-fig10-reproduction` 缩小的拥塞场景：两个 host 分别发送 20,000,000 字节，共享一个 40Gbps 出口，第二条流在 1ms 启动，20ms 停止；两条流都完成后以平均任务完成时延评分（baseline/candidate 的几何平均比值）。它比原先的快速 smoke case 更有判别力，但仍不是论文级完整基准。case 文件在 [dcqcn_congested](network_rsi/scenarios/ub_cases/dcqcn_congested/)，case 定义在 [ub.json](network_rsi/scenarios/ub.json)。
 
 **Linux / WSL** 可直接用系统 ns-3。Debian 12 可安装 g++、pkg-config、libns3-dev、libgsl-dev、python3-dev、python3-venv。进入本项目目录后执行以下命令。
 

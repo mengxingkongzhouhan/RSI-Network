@@ -1,6 +1,6 @@
 {
   "cases": [
-    {"name": "fast-dcqcn-dev", "split": "development", "seed": 1, "dir": "ub_cases/fast_dcqcn", "stop_ms": 5},
-    {"name": "fast-dcqcn-val", "split": "validation", "seed": 2, "dir": "ub_cases/fast_dcqcn", "stop_ms": 5}
+    {"name": "dcqcn-congested-dev", "split": "development", "seed": 1, "dir": "ub_cases/dcqcn_congested", "stop_ms": 20},
+    {"name": "dcqcn-congested-val", "split": "validation", "seed": 2, "dir": "ub_cases/dcqcn_congested", "stop_ms": 20}
   ]
 }
