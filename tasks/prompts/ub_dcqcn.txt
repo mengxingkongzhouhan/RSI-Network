@@ -29,16 +29,18 @@ Required source shape (already present in the parent):
   }
   }
 
-  extern "C" ns3::UbCongestionControl*
-  rsi_create_cc(int nodeType)
+  extern "C" ns3::UbCongestionControl* rsi_create_cc(int nodeType)
   {
       if (nodeType == ns3::UB_DEVICE) return rsi::create<rsi::CandidateHost>();
       if (nodeType == ns3::UB_SWITCH) return rsi::create<rsi::CandidateSwitch>();
       return nullptr;
   }
 
-You may use other identifiers for the classes. The factory name rsi_create_cc
-and the int return ABI are fixed. Only these preprocessor includes are allowed:
+You may rename the classes. Keep C linkage and the symbol rsi_create_cc.
+The sole argument is an int nodeType. Return an ns3::UbCongestionControl*
+with one owned reference for UB_DEVICE and UB_SWITCH. The loader adopts
+that reference without incrementing it. Keep the create<T>() helper above.
+Only these preprocessor includes are allowed:
 "ns3/ub-switch.h", "ns3/ub-transport.h", "ns3/ub-port.h",
 "ns3/ub-congestion-control.h", "ns3/ub-dcqcn.h".
 No other # directives, macros, assembly, threads, randomness, file I/O, system
@@ -59,9 +61,9 @@ switch. Respect ns3 event lifetimes when changing timers.
 Exact parent declarations (use these signatures exactly):
 {{api_types}}
 
-Make a structural algorithm change rather than only renaming constants. A
-one-line comment should explain the mechanism. Keep the code deterministic for
+{{cpp_search}}
+Explain the mechanism in one line. Keep the code deterministic for
 paired-seed comparisons. Invalid or crashing candidates score zero.
-The parent is the unchanged DCQCN wrapper. Returning it unchanged, or only
-renaming its classes/comments, is rejected as a duplicate. Override at least one
-host or switch hook with different control behavior.
+The seed wraps original DCQCN. Returning a previous candidate unchanged or
+only renaming its classes or editing comments is rejected as a duplicate.
+Override at least one host or switch hook to change control behavior.

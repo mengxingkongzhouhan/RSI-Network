@@ -1,7 +1,7 @@
 Design a better complete congestion control algorithm for EP128 MoE.
 {{rewrite}}
 You can discard the entire parent, including helpers, stages and formulas.
-Propose a structural algorithm change, not just different constants. Add a one-line
+{{cpp_search}} Add a one-line
 // comment explaining the mechanism. You may use helpers, loops, branches, custom
 data structures and persistent state. No prescribed group allocator or weights.
 Maximize geometric mean of baseline mean batch latency / candidate mean latency

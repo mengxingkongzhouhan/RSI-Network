@@ -10,6 +10,7 @@ environment: ns3_ub
 evaluation: ub_task_latency
 evolution:
   engine: adrs
+  cpp_dedup: parameters
   iterations: 1
   islands: 1
   migration_interval: 5

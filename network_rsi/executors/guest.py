@@ -10,12 +10,14 @@ from pathlib import Path
 from network_rsi.executors.simulator import VM
 
 
-_ACTIVE_IMAGE = VM / "base.cpio"
-_ACTIVE_MEMORY = 256
+DEFAULT_IMAGE = VM / "ns3ub.cpio"
+DEFAULT_MEMORY = 1024
+_ACTIVE_IMAGE = DEFAULT_IMAGE
+_ACTIVE_MEMORY = DEFAULT_MEMORY
 
 
 @contextmanager
-def use_guest(image, *, memory=256):
+def use_guest(image, *, memory=DEFAULT_MEMORY):
     """Select the initramfs used by this process's guest runs.
 
     The runner dispatches candidates sequentially; worker threads inside
@@ -64,7 +66,11 @@ def run_guest(batch, *, moe_data=None, controller=None):
             raise ValueError("expected Linux controller and matching policy trace")
         extra.append(("controller", 0o100555, controller))
     jobs = "".join(" ".join(line)+"\n" for line in batch).encode()
-    image = _ACTIVE_IMAGE.read_bytes()+cpio([("jobs",0o100400,jobs), *extra])
+    try:
+        image = _ACTIVE_IMAGE.read_bytes()
+    except FileNotFoundError as exc:
+        raise RuntimeError(f"Missing guest {_ACTIVE_IMAGE}; run tools/build_ns3_ub.py first") from exc
+    image += cpio([("jobs",0o100400,jobs), *extra])
     return boot(
         image,
         len(batch),

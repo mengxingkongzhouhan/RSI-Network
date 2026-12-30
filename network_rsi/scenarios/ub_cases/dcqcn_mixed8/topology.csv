@@ -1,0 +1,10 @@
+nodeId1,portId1,nodeId2,portId2,bandwidth,delay
+0,0,9,0,200Gbps,100ns
+1,0,9,1,200Gbps,100ns
+2,0,9,2,200Gbps,100ns
+3,0,9,3,200Gbps,100ns
+4,0,9,4,200Gbps,100ns
+5,0,9,5,200Gbps,100ns
+6,0,9,6,200Gbps,100ns
+7,0,9,7,200Gbps,100ns
+8,0,9,8,200Gbps,100ns

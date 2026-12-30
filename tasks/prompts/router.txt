@@ -1,7 +1,7 @@
 Design a complete stateful runtime load balancer for ns-3 EP128 MoE.
 {{rewrite}}
 You own the whole algorithm. Replace the parent's two-choice heuristic freely.
-Make a structural change, not a constants-only edit. Explore different algorithms
+{{cpp_search}} Explore different algorithms
 across trials. Consider all 8 paths, both directional bottlenecks, scheduling
 larger flows first internally, cross-batch pressure, phase-specific decisions,
 history or matching. The choice of mechanism is yours. Explain in one // line.

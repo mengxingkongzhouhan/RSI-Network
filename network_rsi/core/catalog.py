@@ -66,6 +66,9 @@ def filter_spec(spec, selection):
 def selected_scenario(scenario, selection):
     def prepare(source, folder):
         spec = filter_spec(read(source), selection)
+        if scenario is scenario_defs.UB:
+            # UB directories are relative to the original JSON, not the run directory.
+            return scenario.prepare(source, folder, spec=spec)
         selected = folder / "selected-spec.json"
         save(selected, spec)
         try:
@@ -110,7 +113,8 @@ class Catalog:
             if environment_spec.kind == "real_network":
                 from network_rsi.executors.real_network import build_environments
 
-                self.adapters.update(build_environments(environment_spec))
+                for interface, adapter in build_environments(environment_spec).items():
+                    self.adapters[environment_spec.id, interface] = adapter
 
     def source(self, value, task, base):
         if value in self.seeds:

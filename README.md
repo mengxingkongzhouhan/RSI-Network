@@ -17,7 +17,7 @@
 
 [完整负载均衡实测报告](output/lb-full/index.html) · [逐场景与逐轮数据](output/lb-full/summary.json) · [第 10 轮入选策略](experiments/reference/balance_full.cpp)
 
-默认 `.\run.cmd` 在 EP128 上离线进化完整 C++ 负载均衡程序，使用三个本地候选做端到端检查。加 `--live --iterations 10` 会调用真实 DeepSeek API。完整拥塞控制用 `--moe-evolve`。旧双路径公式实验改用 `--two-path`。使用旧来宾镜像的机器请先执行 `python tools/build_windows.py` 重建。
+默认 `.\run.cmd` 在 EP128 上离线进化完整 C++ 负载均衡程序，使用三个本地候选做端到端检查。加 `--live --iterations 10` 会调用真实 DeepSeek API。完整拥塞控制用 `--moe-evolve`。旧双路径公式实验改用 `--two-path`。仅有旧镜像 `base.cpio` 的机器请按[重建说明](#在其他环境重建)生成 ns-3-UB 镜像。
 
 在项目根目录运行以下命令。配置引用项目内的历史冠军源码，可脱离原来的 `runs/` 目录重现对比。Windows 使用现有的 `run.cmd`，其他环境使用 `python run.py`。读取 YAML 需要 PyYAML。
 
@@ -133,7 +133,7 @@ scenario:
 - `s.flows` 提供所有活跃 QP 的稳定 ID、源宿、两跳端口、组、就绪时刻、未发送和未确认包数、当前速率等。组编号仍按批次和通信阶段合成，专家就绪状态取自仿真器。策略可以忽略组编号。
 - `d.grants[i].rate` 对未发完的 QP 至少为 1 bit/s，已发完的填 0，且不得超过单流上限或任何一跳的物理总容量。首包额度 `firstCredit` 取 0 到 1，1 表示获得第一次授权即可入队，真实物理端口仍按 400 Gb/s 串行发送。
 - `d.refresh` 设定 ACK 刷新最短间隔（0.2 到 100 μs），新需求也会触发重算。`d.combineDelayNs` 设定后续回传合并等待上限（0 到 5000 ns）。拓扑、路径、流量、物理排队、ACK、计算依赖及评价器固定。
-- 当前整程序模式使用 Windows 上的 Zig 交叉编译和无网络、无持久盘的 Linux QEMU 客体。旧环境先用 `python tools/build_windows.py` 重建并取消 `NS3_BINARY` 覆盖。候选可执行文件只在客体内的独立低权限进程运行，使用限时、限内存和二进制管道。宿主负责源码检查与编译，不能将此视为对恶意编译输入的完整沙箱。原生 Linux 入口可运行回放和选路对比，但不能编译新的完整控制器。
+- 当前整程序模式使用 Windows 上的 Zig 交叉编译和无网络、无持久盘的 Linux QEMU 客体。旧环境先按[重建说明](#在其他环境重建)生成 ns-3-UB 镜像并取消 `NS3_BINARY` 覆盖。候选可执行文件只在客体内的独立低权限进程运行，使用限时、限内存和二进制管道。宿主负责源码检查与编译，不能将此视为对恶意编译输入的完整沙箱。原生 Linux 入口可运行回放和选路对比，但不能编译新的完整控制器。
 
 ### 评分与复测
 
@@ -221,6 +221,19 @@ runs/                           运行记录，Git 忽略
 - 当前使用单个评估进程和完整函数生成。ADRS 可能预排父代，因此在模型请求发出前读取本次实验的最新开发记录。独立验证和单独复评不使用去重结果。
 - 查看 `trials/` 中的 `rejection` 和 `duplicate_of`；`search.json` 的 `valid_children` 记录有效子代数。
 
+### C++ 结构搜索和参数调优
+
+运行 C++ 任务前在项目环境中执行 `python -m pip install -r requirements.txt`，安装 Tree-sitter 和 C++ 语法包。在实验 YAML 的 `evolution` 下设置 `cpp_dedup`，可选两种模式。
+
+| 模式 | 哪些候选会进入仿真 |
+|---|---|
+| `structure`（缺省） | 尚未成功评估过的结构。仅修改数值的候选会被拒绝。 |
+| `parameters`（DCQCN 进化示例） | 新结构和已有结构的新参数组合。重复的组合仍会被拒绝。 |
+
+指纹会忽略注释、空白和常见的类名、形参、局部变量重命名，保留外部接口、运算符和字符串。调参模式还会归一化等值的十进制浮点写法。语法树无法完整解析时退回源码哈希，交给编译器判断有效性。这类去重无法证明程序语义等价。
+
+`trials/*.json` 中成功评估的 C++ 候选带有 `change_kind`。首次出现的结构记为 `structure`，与本次实验中已有有效结构相同的数值变体记为 `parameters`。种子单列为 `seed`。`search.json` 分别统计 `structural_children` 和 `parameter_children`。这些数量描述语法差异，不能直接当作算法创新数量。
+
 在安装了本机 ADRS 依赖的 Python 环境中同时设置 `TEST_ADRS=1` 和 `TEST_NS3=1`，再运行上面的测试命令即可覆盖请求反馈和真实仿真。测试不会调用付费 API。
 
 ## 仿真模型与评分
@@ -249,39 +262,59 @@ runs/                           运行记录，Git 忽略
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe tools\build_windows.py
-.\run.cmd
 ```
 
 构建器使用 tools/windows-lock.json 锁定的 QEMU、Zig、Linux 内核和 Debian 依赖。首次运行需联网下载数百 MB，建议预留 2 GB。上游若移除某版本或替换内核，需核对来源并更新版本锁，构建器会拒绝不匹配的文件。当前主机用已校验的本机缓存复建。克隆仓库不会自动携带 .local/。
 
-如需使用 ns-3-UB 改版，在已有 `.local/linux` 和 `.local/guest/kernel` 后执行：
+准备好 `.local/linux` 和 `.local/guest/kernel` 后，指定本机 ns-3-UB 源码目录，构建运行所需的两份来宾镜像。
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install cmake ninja
-.\.venv\Scripts\python.exe tools\build_ns3_ub.py --ns3-home <ns-3-ub 源码目录>
+.\.venv\Scripts\python.exe tools\build_ns3_ub.py --ns3-home "D:\code\ns-3-ub-main"  # 按本机路径修改
+.\run.cmd
 ```
 
 脚本用 Zig 交叉编译 ns-3-UB 的 core/network/stats/point-to-point/unified-bus 模块、本项目场景和 `ub-quick-example`，生成 `.local/ns3-ub/network-rsi`、`.local/guest/ns3ub.cpio` 与 `.local/guest/ns3ub_cc.cpio`，原有 base.cpio 保持不变。它还会给 ns-3-UB 的 `UbCongestionControl::Create` 增加可选的 `RSI_UB_CC_PLUGIN` 动态插件入口；未设置该环境变量时仍使用原生 CAQM/DCQCN。随后把实验 YAML 的 `environment` 改为 `ns3_ub` 即可；仓库提供 [ns3_ub_balance.yaml](experiments/ns3_ub_balance.yaml) 和 [ns3_ub_moe.yaml](experiments/ns3_ub_moe.yaml) 两个对照配置。
+
+Windows 虚拟机模式下，`--evaluate`、`--moe-evaluate`、`--moe`、`--moe-replay` 和 `--topology` 与模块化实验共用 `ns3ub.cpio`。UB DCQCN 插件使用专用镜像 `ns3ub_cc.cpio`。缺失镜像时请重新构建，程序不会自动切回 `base.cpio`。
 
 ### ns-3-UB DCQCN 算法替换
 
 `ub.dcqcn.v1` 任务把候选源码编译为 Linux 共享库，在 guest 内由 ns-3-UB 的 `RSI_UB_CC_PLUGIN` 入口加载。候选继承 `ns3::UbHostDcqcn` / `ns3::UbSwitchDcqcn`，可重写 DCQCN 的发送端、接收端和交换机 hook；种子是原版 DCQCN 的空子类封装，见 [ub_dcqcn_seed.cc](network_rsi/algorithms/ub_dcqcn_seed.cc)。快速验证：
 
 ```powershell
+# 旧版两种子快速复现
+.\.venv\Scripts\python.exe run.py --experiment experiments\ub_dcqcn_smoke.yaml
+# 默认开发集和跨场景验证集
 .\.venv\Scripts\python.exe run.py --experiment experiments\ub_dcqcn_run.yaml
+# 以下进化命令调用付费模型
 .\.venv\Scripts\python.exe run.py --experiment experiments\ub_dcqcn_evolve.yaml --live --iterations 3
 ```
 
-当前默认 case 是从 `dcqcn-paper-fig10-reproduction` 缩小的拥塞场景：两个 host 分别发送 20,000,000 字节，共享一个 40Gbps 出口，第二条流在 1ms 启动，20ms 停止；两条流都完成后以平均任务完成时延评分（baseline/candidate 的几何平均比值）。它比原先的快速 smoke case 更有判别力，但仍不是论文级完整基准。case 文件在 [dcqcn_congested](network_rsi/scenarios/ub_cases/dcqcn_congested/)，case 定义在 [ub.json](network_rsi/scenarios/ub.json)。
+默认 [ub.json](network_rsi/scenarios/ub.json) 使用 2 个开发用例和 8 个验证用例。进化时只将开发数据反馈给模型，冻结入选源码后再复测基线和入选算法。各组链路传播时延均为 100 ns，持续拥塞场景仿真上限为 40 ms，其余为 20 ms，表中 MB 按 1,000,000 字节计算。
 
-**Linux / WSL** 可直接用系统 ns-3。Debian 12 可安装 g++、pkg-config、libns3-dev、libgsl-dev、python3-dev、python3-venv。进入本项目目录后执行以下命令。
+| 集合 | 发送端 / 交换机 | 链路速率 | 负载 | 种子 |
+|---|---|---|---|---|
+| 开发 | 2 / 1 | 40 Gbps | 每端 20 MB，间隔 1 ms 启动 | 1、3 |
+| 验证 | 4 / 1 | 40 Gbps | 持续拥塞，每端 12 MB，间隔 1 ms 启动 | 31、32 |
+| 验证 | 4 / 1 | 100 Gbps | 每端 4 MB，同时向同一接收端发送 | 41、42 |
+| 验证 | 8 / 1 | 200 Gbps | 8、2、0.5、0.125 MB 长短流混合，两批间隔 50 μs | 81、82 |
+| 验证 | 16 / 3 | 400 Gbps | 经两台接入交换机汇聚，每端 1 MB，两批间隔 80 μs | 161、162 |
+
+每个用例必须完成全部任务。分别计算基线与候选平均任务完成时延的比值，再对同一集合内各用例等权取几何平均。每组种子数相同，四种验证负载默认各占四分之一。建议同时查看逐用例分数，识别局部退化。每组仅两个种子，适合回归和初步泛化检查。历史对照请使用 [ub_smoke.json](network_rsi/scenarios/ub_smoke.json) 的原始种子 1、2，避免直接比较不同场景集合的总分。
+
+插件工厂签名为 `extern "C" ns3::UbCongestionControl* rsi_create_cc(int nodeType)`。参数为节点类型，返回指针携带一个由加载器接管的引用。
+
+UB 场景筛选沿用原始 JSON 所在目录解析 `dir`。复评 UB 归档时，程序会根据每个任务的起止时间重新计算平均时延，核对任务 ID、数量和汇总值。缺少任务明细或数据不一致的归档会被拒绝。
+
+**Linux / WSL** 可用系统 ns-3 运行双路径公式评估等原生入口。模块化 `ns3_ub` 实验需要 Windows 虚拟机。Debian 12 可安装 g++、pkg-config、libns3-dev、libgsl-dev、python3-dev、python3-venv。进入本项目目录后执行以下命令。
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 bash tools/build_linux.sh
-python run.py --two-path
+python run.py --evaluate network_rsi/algorithms/initial_program.py
 ```
 
 若使用独立 ns-3 源码树，将 NS3_HOME 设为专用构建目录的源码根路径，脚本会把本项目场景复制到 scratch/ 并配置构建。也可用 NS3_BINARY 指定已编译的本项目场景二进制文件。Linux 原生启动脚本未在本机单独实测。

@@ -1,20 +1,19 @@
 """Algorithm formats and validation. Candidate Python is parsed, never imported."""
 
-import hashlib
-import re
-
 from network_rsi.algorithms import cpp_controller as cc
 from network_rsi.algorithms import policy
 from network_rsi.core import InvalidCandidate, Program
 
+
+def _cpp_program(source):
+    from network_rsi.algorithms.cpp_fingerprint import fingerprints
+
+    shape, parameters = fingerprints(source)
+    return Program(source, shape, dict(structure_fingerprint=shape, parameter_fingerprint=parameters))
+
+
 def structure(source):
-    # A conservative textual filter for whitespace, comment and literal-only edits.
-    text = re.sub(r"//[^\n]*|/\*.*?\*/", " ", source, flags=re.S)
-    tokens = re.findall(r"[a-zA-Z_]\w*|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFlLuU]*|\S", text)
-    normalized = " ".join(
-        "NUM" if t[0].isdigit() or t.startswith(".") and len(t) > 1 else t for t in tokens
-    )
-    return hashlib.sha256(normalized.encode()).hexdigest()
+    return _cpp_program(source).fingerprint
 
 
 def controller(source):
@@ -22,7 +21,7 @@ def controller(source):
         cc.check_source(source)
     except cc.Rejected as exc:
         raise InvalidCandidate(str(exc)) from exc
-    return Program(source, structure(source))
+    return _cpp_program(source)
 
 
 def balance(source):
@@ -38,7 +37,7 @@ def ub_cc(source):
     from network_rsi.algorithms.ub_cc import check_source
 
     check_source(source)
-    return Program(source, structure(source))
+    return _cpp_program(source)
 
 
 def weights(tree, spec):

@@ -9,11 +9,11 @@ from functools import partial
 
 from network_rsi.core.experiment import Environment
 from network_rsi.executors import ns3, simulator
-from network_rsi.executors.guest import use_guest
+from network_rsi.executors.guest import DEFAULT_IMAGE, DEFAULT_MEMORY, use_guest
 from network_rsi.executors.simulator import VM
 
-GUEST_IMAGE = VM / "ns3ub.cpio"
-GUEST_MEMORY = 1024
+GUEST_IMAGE = DEFAULT_IMAGE
+GUEST_MEMORY = DEFAULT_MEMORY
 
 
 def _check(adapter):

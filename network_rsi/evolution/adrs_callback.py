@@ -9,19 +9,28 @@ from network_rsi.core.specs import experiment_from_dict, get_task
 from network_rsi.evolution.trials import record, trials_dir
 
 
-def development(exp, source, duplicate_reason):
+def development(exp, source, duplicate_reason, *, cpp_dedup="structure"):
     folder = trials_dir()
     previous = sorted(folder.glob("*.json")) if folder else []
     try:
         program = exp.algorithm.parse(source)
+        shape = program.metadata.get("structure_fingerprint")
+        tuning = shape is not None and cpp_dedup == "parameters"
+        key = program.metadata["parameter_fingerprint"] if tuning else program.fingerprint
+        change = "structure" if previous else "seed"
         for path in previous:
             trial = read(path)
-            if trial.get("fingerprint") == program.fingerprint and trial["metrics"].get("valid"):
+            if not trial["metrics"].get("valid"):
+                continue
+            if shape is not None and trial.get("structure_fingerprint") == shape:
+                change = "parameters"
+            if trial.get("fingerprint") == key:
                 return record(
                     source,
-                    fingerprint=program.fingerprint,
+                    fingerprint=key,
                     **program.metadata,
-                    rejection=duplicate_reason(trial),
+                    rejection=("Duplicate C++ logic and parameters. Change the values or logic."
+                               if tuning else duplicate_reason(trial)),
                     duplicate_of=trial["candidate"],
                 )
         reference = exp.folder / "reference.json"
@@ -33,7 +42,7 @@ def development(exp, source, duplicate_reason):
         ):
             rows, info = ref, program.metadata
         else:
-            rows, info = exp.execute(program, "development", program.fingerprint[:12])
+            rows, info = exp.execute(program, "development", key[:12])
     except InvalidCandidate as exc:
         return record(source, rejection=str(exc)[:800])
     # Direct callers without a manifest compare against the first development run.
@@ -43,7 +52,9 @@ def development(exp, source, duplicate_reason):
     if rows != result["observations"]:
         result["raw_observations"] = rows
     result["metrics"]["valid"] = 1.0
-    return record(source, fingerprint=program.fingerprint, **info, **result)
+    if shape is not None:
+        info = dict(info, change_kind=change)
+    return record(source, fingerprint=key, **info, **result)
 
 
 def evaluate(program_path):
@@ -55,7 +66,8 @@ def evaluate(program_path):
         if profile is None:
             raise ValueError(f"{spec.task} has no evolution profile")
         return development(
-            exp, Path(program_path).read_text(encoding="utf8"), profile.duplicate_reason
+            exp, Path(program_path).read_text(encoding="utf8"), profile.duplicate_reason,
+            cpp_dedup=spec.search.cpp_dedup,
         )
     except Exception as exc:
         # OpenEvolve may catch worker exceptions. Never silently select on a broken run.

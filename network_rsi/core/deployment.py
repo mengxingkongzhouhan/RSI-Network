@@ -2,8 +2,6 @@
 
 from contextlib import contextmanager
 
-from network_rsi.core.experiment import Deployment
-
 
 @contextmanager
 def deployment(environment, artifact, cases, target, *, stage=None):
@@ -12,7 +10,7 @@ def deployment(environment, artifact, cases, target, *, stage=None):
     ``rollback`` runs only on failure; ``teardown`` always releases resources.
     """
 
-    active: Deployment = environment.deploy(artifact, cases, target, stage=stage)
+    active = environment.deploy(artifact, cases, target, stage=stage)
     try:
         yield active
     except BaseException:

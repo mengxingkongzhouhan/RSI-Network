@@ -35,6 +35,14 @@ class FeedbackTests(unittest.TestCase):
         path.write_text(source, encoding="utf8")
         return evaluator.evaluate(path)
 
+    def test_unsupported_call_rejects_only_that_candidate(self):
+        for expression in ("math.sqrt(cap_a)", "min(cap_a, cap_b)(1)", "max(0, x=1)"):
+            with self.subTest(expression=expression):
+                result = self.submit(BASE.replace("0.5", expression))
+                self.assertEqual(result["valid"], 0)
+                self.assertIn("rejected", feedback.latest_feedback())
+        self.assertEqual(self.submit(example(1))["valid"], 1)
+
     def test_limit_and_recovery(self):
         limit = BASE.replace("    return", "    x = 0.5\n"*72 + "    return")
         self.assertEqual(policy.parse_policy(limit)[1], 300)

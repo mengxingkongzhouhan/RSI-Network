@@ -8,6 +8,7 @@ The YAML files are deliberately separated into three kinds:
 """
 
 import json
+import math
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -80,7 +81,8 @@ class EvolutionSpec:
         return None
 
     def prompt_text(
-        self, named_workloads: tuple[str, ...] | list[str] = (), *, diff: bool = False
+        self, named_workloads: tuple[str, ...] | list[str] = (), *, diff: bool = False,
+        cpp_dedup: str = "structure",
     ) -> str:
         if self.prompt is None:
             return ""
@@ -103,6 +105,12 @@ class EvolutionSpec:
         if "{{workloads}}" in text and not workloads:
             raise ValueError(f"{self.prompt.name} uses {{{{workloads}}}} without names")
         text = text.replace("{{workloads}}", workloads)
+        text = text.replace(
+            "{{cpp_search}}",
+            "Numeric tuning is allowed. Change meaningful parameters or redesign the logic."
+            if cpp_dedup == "parameters" else
+            "Make a structural change. Numeric-only edits are rejected.",
+        )
         return text.replace("{{rewrite}}", self.diff_rewrite if diff else self.rewrite)
 
 
@@ -138,6 +146,7 @@ class SearchSpec:
     islands: int = 1
     migration_interval: int = 50
     diff_based_evolution: bool = False
+    cpp_dedup: str = "structure"
 
 
 @dataclass(frozen=True)
@@ -209,13 +218,16 @@ def parse_search(data: dict | None) -> SearchSpec:
         data,
         "evolution",
         (),
-        ("engine", "iterations", "islands", "migration_interval", "diff_based_evolution"),
+        ("engine", "iterations", "islands", "migration_interval", "diff_based_evolution", "cpp_dedup"),
     )
     engine = data.get("engine", "adrs")
     iterations = data.get("iterations", 1)
     islands = data.get("islands", 1)
     interval = data.get("migration_interval", 50)
     diff = data.get("diff_based_evolution", False)
+    cpp_dedup = data.get("cpp_dedup", "structure")
+    if cpp_dedup not in ("structure", "parameters"):
+        raise ValueError("evolution.cpp_dedup must be structure or parameters")
     if not isinstance(engine, str) or not engine:
         raise ValueError("evolution.engine must be a nonempty string")
     for name, value, maximum in (
@@ -228,7 +240,7 @@ def parse_search(data: dict | None) -> SearchSpec:
     if type(diff) is not bool:
         raise ValueError("evolution.diff_based_evolution must be boolean")
     return SearchSpec(engine=engine, iterations=iterations, islands=islands,
-                      migration_interval=interval, diff_based_evolution=diff)
+                      migration_interval=interval, diff_based_evolution=diff, cpp_dedup=cpp_dedup)
 
 
 def parse_evaluation(config: dict) -> EvaluationSpec:
@@ -280,8 +292,8 @@ def parse_experiment(config: dict, base: Path) -> ExperimentSpec:
         if split not in ("development", "validation"):
             raise ValueError("promotion stage split must be development or validation")
         score = item.get("min_score", 1.0)
-        if type(score) not in (int, float) or score <= 0:
-            raise ValueError("promotion stage min_score must be positive")
+        if type(score) not in (int, float) or not math.isfinite(score) or score <= 0:
+            raise ValueError("promotion stage min_score must be positive and finite")
         stages.append(
             PromotionStage(
                 name=item["name"],

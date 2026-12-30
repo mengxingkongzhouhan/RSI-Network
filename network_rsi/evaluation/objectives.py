@@ -104,18 +104,60 @@ def incast(rows, baseline, weights=None):
     return result
 
 
+def _ub_measurement(row):
+    """Return the verified mean in ns and the set of measured task IDs."""
+    count = row.get("total_tasks")
+    if (type(count) is not int or count <= 0 or type(row.get("completed")) is not int
+            or row["completed"] != count):
+        raise ValueError("incomplete UB task completion")
+
+    mean = row.get("mean_ns")
+    if type(mean) not in (int, float) or not math.isfinite(mean) or mean <= 0:
+        raise ValueError("UB task latency must be positive and finite")
+    if "tasks" not in row and "max_ns" not in row:
+        # Direct callers can still compare two summary-only measurements.
+        return mean, None
+
+    tasks = row.get("tasks")
+    if not isinstance(tasks, list) or len(tasks) != count:
+        raise ValueError("incomplete UB task details")
+    ids = set()
+    durations = []
+    for task in tasks:
+        if not isinstance(task, dict):
+            raise ValueError("invalid UB task")
+        task_id = task.get("task_id")
+        if type(task_id) is not int or task_id < 0 or task_id in ids:
+            raise ValueError("invalid or duplicate UB task ID")
+        ids.add(task_id)
+        start, finish = task.get("start_ps"), task.get("finish_ps")
+        if type(start) is not int or type(finish) is not int or not 0 <= start < finish:
+            raise ValueError("invalid UB task timestamps")
+        duration = (finish - start) / 1000.0
+        if "fct_ns" in task and task["fct_ns"] != duration:
+            raise ValueError("UB task latency disagrees with timestamps")
+        durations.append(duration)
+
+    measured = fmean(durations)
+    if not math.isclose(mean, measured, rel_tol=1e-12) or (
+        "max_ns" in row and row["max_ns"] != max(durations)
+    ):
+        raise ValueError("UB latency summary disagrees with timestamps")
+    return measured, ids
+
+
 def ub_tasks(rows, baseline, weights=None):
     ratios = {}
     for row, ref in zip(rows, baseline, strict=True):
         if any(row[k] != ref[k] for k in ("name", "seed", "total_tasks")):
             raise ValueError("unpaired UB task completion")
-        if row["completed"] != row["total_tasks"] or ref["completed"] != ref["total_tasks"]:
-            raise ValueError("incomplete UB task completion")
-        if row["mean_ns"] <= 0 or ref["mean_ns"] <= 0:
-            raise ValueError("UB task latency must be positive")
+        mean, ids = _ub_measurement(row)
+        ref_mean, ref_ids = _ub_measurement(ref)
+        if ids != ref_ids:
+            raise ValueError("unpaired UB task IDs")
         if row["name"] in ratios:
             raise ValueError("duplicate UB case")
-        ratios[row["name"]] = ref["mean_ns"] / row["mean_ns"]
+        ratios[row["name"]] = ref_mean / mean
     return dict(
         metrics=dict(combined_score=_geomean(ratios, weights), valid=1.0, **ratios),
         observations=rows,
@@ -151,5 +193,7 @@ def rescore(archive, name=None):
         for label, parts in records.items():
             rows = parts[split]
             check_rows(rows, split, archive["manifest"])
+            if objective.observation_format == "ub_tasks" and any("tasks" not in r for r in rows):
+                raise ValueError("UB archives require raw task observations")
             result[split][label] = objective.score(rows, reference, weights)["metrics"]
     return dict(objective=name, **result)

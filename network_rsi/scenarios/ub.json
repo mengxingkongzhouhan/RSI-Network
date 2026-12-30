@@ -1,6 +1,14 @@
 {
   "cases": [
     {"name": "dcqcn-congested-dev", "split": "development", "seed": 1, "dir": "ub_cases/dcqcn_congested", "stop_ms": 20},
-    {"name": "dcqcn-congested-val", "split": "validation", "seed": 2, "dir": "ub_cases/dcqcn_congested", "stop_ms": 20}
+    {"name": "dcqcn-congested-dev-3", "split": "development", "seed": 3, "dir": "ub_cases/dcqcn_congested", "stop_ms": 20},
+    {"name": "dcqcn-sustained4-val-31", "split": "validation", "seed": 31, "dir": "ub_cases/dcqcn_sustained4", "stop_ms": 40},
+    {"name": "dcqcn-sustained4-val-32", "split": "validation", "seed": 32, "dir": "ub_cases/dcqcn_sustained4", "stop_ms": 40},
+    {"name": "dcqcn-incast4-val-41", "split": "validation", "seed": 41, "dir": "ub_cases/dcqcn_incast4", "stop_ms": 20},
+    {"name": "dcqcn-incast4-val-42", "split": "validation", "seed": 42, "dir": "ub_cases/dcqcn_incast4", "stop_ms": 20},
+    {"name": "dcqcn-mixed8-val-81", "split": "validation", "seed": 81, "dir": "ub_cases/dcqcn_mixed8", "stop_ms": 20},
+    {"name": "dcqcn-mixed8-val-82", "split": "validation", "seed": 82, "dir": "ub_cases/dcqcn_mixed8", "stop_ms": 20},
+    {"name": "dcqcn-burst16-val-161", "split": "validation", "seed": 161, "dir": "ub_cases/dcqcn_burst16", "stop_ms": 20},
+    {"name": "dcqcn-burst16-val-162", "split": "validation", "seed": 162, "dir": "ub_cases/dcqcn_burst16", "stop_ms": 20}
   ]
 }

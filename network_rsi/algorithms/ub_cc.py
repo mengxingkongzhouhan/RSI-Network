@@ -14,13 +14,14 @@ BUILD = ROOT / ".local/linux"
 ZIG = BUILD / "ziglang/zig.exe"
 SYSROOT = BUILD / "sys"
 BUILD_INFO = ROOT / ".local/ns3-ub/build.json"
-ALLOWED_INCLUDES = {
-    '#include "ns3/ub-dcqcn.h"',
-    '#include "ns3/ub-congestion-control.h"',
-    '#include "ns3/ub-port.h"',
-    '#include "ns3/ub-transport.h"',
-    '#include "ns3/ub-switch.h"',
+UB_HEADERS = {
+    "ns3/ub-dcqcn.h",
+    "ns3/ub-congestion-control.h",
+    "ns3/ub-port.h",
+    "ns3/ub-transport.h",
+    "ns3/ub-switch.h",
 }
+ALLOWED_INCLUDES = {f'#include "{header}"' for header in UB_HEADERS}
 
 
 def check_source(source):
@@ -42,13 +43,17 @@ def check_source(source):
 def compile_plugin(source):
     check_source(source)
     if not BUILD_INFO.is_file():
-        raise InvalidCandidate("ns3_ub is not built; run tools/build_ns3_ub.py first")
+        raise RuntimeError("ns3_ub is not built; run tools/build_ns3_ub.py first")
     info = json.loads(BUILD_INFO.read_text(encoding="utf8"))
     ns3_home = Path(info["ns3_home"])
     include = ns3_home / "build/include"
-    if not include.is_dir() or not ZIG.is_file():
-        raise InvalidCandidate("ns3_ub build headers or Zig are unavailable")
     inc = SYSROOT / "usr/include"
+    if not ZIG.is_file():
+        raise RuntimeError("ns3_ub Zig compiler is unavailable")
+    if any(not (include / header).is_file() for header in UB_HEADERS) or not (
+        (inc / "c++/12").is_dir() and (inc / "x86_64-linux-gnu/c++/12").is_dir()
+    ):
+        raise RuntimeError("ns3_ub build headers are unavailable")
     flags = [
         "-stdlib=libstdc++",
         "-nostdinc++",
@@ -71,6 +76,8 @@ def compile_plugin(source):
         )
         if result.returncode:
             detail = result.stderr.decode("utf8", "replace")[-1200:]
+            if result.returncode != 1:
+                raise RuntimeError(f"UB compiler exited abnormally ({result.returncode}): {detail}")
             raise InvalidCandidate("UB congestion plugin build failed: " + detail)
         binary = target.read_bytes()
     if len(binary) > 8 * 1024 * 1024:

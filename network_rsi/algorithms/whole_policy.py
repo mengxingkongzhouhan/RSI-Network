@@ -24,11 +24,11 @@ def check_environment():
     if (
         engine() != VM
         or not ZIG.is_file()
-        or not any((VM / name).is_file() for name in ("base.cpio", "ns3ub.cpio"))
+        or not (VM / "ns3ub.cpio").is_file()
     ):
         raise RuntimeError(
             "C++ evolution requires the isolated Windows VM backend. "
-            "Build with python tools/build_windows.py or tools/build_ns3_ub.py and unset NS3_BINARY."
+            "Build the ns3_ub guest with tools/build_ns3_ub.py and unset NS3_BINARY."
         )
 
 

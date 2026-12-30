@@ -14,7 +14,8 @@ from network_rsi.evolution.feedback import install_feedback
 HERE = Path(__file__).resolve().parent
 
 
-def configure(folder, rounds, model, profile: EvolutionSpec, islands, interval, diff=False):
+def configure(folder, rounds, model, profile: EvolutionSpec, islands, interval, diff=False,
+              *, cpp_dedup="structure"):
     import yaml
 
     cfg = yaml.safe_load((HERE / "config.yaml").read_text(encoding="utf8"))
@@ -34,13 +35,16 @@ def configure(folder, rounds, model, profile: EvolutionSpec, islands, interval, 
         )
     cfg["evaluator"].update(parallel_evaluations=1, timeout=360)
     names = []
-    if (folder / "moe.json").exists():
+    for snapshot in ("moe.json", "ub.json"):
+        if not (folder / snapshot).exists():
+            continue
         names = [
             c["name"]
-            for c in read(folder / "moe.json")["cases"]
+            for c in read(folder / snapshot)["cases"]
             if c["split"] == "development"
         ]
-    prompt = profile.prompt_text(names, diff=diff)
+        break
+    prompt = profile.prompt_text(names, diff=diff, cpp_dedup=cpp_dedup)
     if prompt:
         cfg["prompt"]["system_message"] = prompt
     cfg["language"] = profile.language
@@ -131,7 +135,8 @@ def adrs(exp, spec: ExperimentSpec, initial, *, live, key):
     )
     diff = opts.diff_based_evolution
     configure(
-        root, rounds, model, profile, opts.islands, opts.migration_interval, diff
+        root, rounds, model, profile, opts.islands, opts.migration_interval, diff,
+        cpp_dedup=opts.cpp_dedup,
     )
     cfg = load_config(str(root / "config.yaml"))
     if profile.api_header:
@@ -200,19 +205,23 @@ def adrs(exp, spec: ExperimentSpec, initial, *, live, key):
         raise RuntimeError(
             f"ADRS selection disagrees with the development archive: {root}"
         )
-    save(
-        root / "search.json",
-        dict(
-            model=model,
-            rounds=rounds,
-            responses=len(responses),
-            best_round=trials.index(winner),
-            valid_children=len(valid) - 1,
-            candidate=winner["candidate"],
-            best_id=best.id,
-            diff_based_evolution=diff,
-        ),
+    summary = dict(
+        model=model,
+        rounds=rounds,
+        responses=len(responses),
+        best_round=trials.index(winner),
+        valid_children=len(valid) - 1,
+        candidate=winner["candidate"],
+        best_id=best.id,
+        diff_based_evolution=diff,
     )
+    if profile.language == "cpp":
+        summary.update(
+            cpp_dedup=opts.cpp_dedup,
+            structural_children=sum(t.get("change_kind") == "structure" for t in valid),
+            parameter_children=sum(t.get("change_kind") == "parameters" for t in valid),
+        )
+    save(root / "search.json", summary)
     return winner
 
 
@@ -240,6 +249,8 @@ class AdrsSearch:
             raise ValueError(
                 "diff_based_evolution must be boolean and requires a full C++ policy"
             )
+        if opts.cpp_dedup == "parameters" and profile.language != "cpp":
+            raise ValueError("evolution.cpp_dedup=parameters requires a C++ task")
         if not 1 <= opts.iterations <= (100 if self.live else 3):
             raise ValueError("iterations must be in [1,100] live or [1,3] offline")
 

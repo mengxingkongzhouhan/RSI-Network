@@ -6,6 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Callable
 
+from network_rsi.core.deployment import deployment
 from network_rsi.core.specs import ExperimentSpec, experiment_to_dict
 
 SPLITS = ("development", "validation")
@@ -124,19 +125,13 @@ class Experiment:
         cases = self.scenario.cases(self.folder, split)
         target = self.folder / "sim" / label / split
         artifact = self.builder.build(program)
-        deployment = self.environment.deploy(artifact.payload, cases, target)
-        try:
-            rows, timing = self.environment.collect(deployment)
-        except BaseException:
-            self.environment.rollback(deployment)
-            raise
-        finally:
-            self.environment.teardown(deployment)
-        if not rows:
-            raise RuntimeError("environment returned no observations")
-        manifest = self.folder / "manifest.json"
-        if manifest.exists():
-            check_rows(rows, split, read(manifest))
+        with deployment(self.environment, artifact.payload, cases, target) as active:
+            rows, timing = self.environment.collect(active)
+            if not rows:
+                raise RuntimeError("environment returned no observations")
+            manifest = self.folder / "manifest.json"
+            if manifest.exists():
+                check_rows(rows, split, read(manifest))
         return rows, {**program.metadata, **timing, **artifact.metadata}
 
     def assess(self, rows, reference):

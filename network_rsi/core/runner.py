@@ -1,5 +1,6 @@
 """High-level experiment execution: spec -> sources -> stages -> archive -> score."""
 
+import math
 import re
 from datetime import datetime
 from pathlib import Path
@@ -7,7 +8,7 @@ from pathlib import Path
 from network_rsi.core.archive import RunArchive
 from network_rsi.core.catalog import CATALOG, Catalog
 from network_rsi.core.deployment import deployment
-from network_rsi.core.experiment import run_experiment
+from network_rsi.core.experiment import check_rows, read, run_experiment
 from network_rsi.core.paths import ROOT
 from network_rsi.core.specs import ExperimentSpec, experiment_to_dict
 from network_rsi.evaluation import rescore
@@ -81,6 +82,7 @@ class ExperimentRunner:
         winner = folder / ("frozen" + exp.algorithm.suffix)
         if not winner.is_file():
             raise RuntimeError("promotion requires a frozen winner")
+        manifest = read(folder / "manifest.json")
         candidate = exp.builder.build(exp.algorithm.parse(winner.read_text(encoding="utf8")))
         baseline_source = sources.get("baseline") or sources["initial"]
         baseline = exp.builder.build(exp.algorithm.parse(baseline_source))
@@ -105,6 +107,7 @@ class ExperimentRunner:
             )
             outcomes.append(entry)
             try:
+                environment.check()
                 with deployment(
                     environment,
                     baseline.payload,
@@ -113,6 +116,7 @@ class ExperimentRunner:
                     stage=stage.name + "-baseline",
                 ) as active:
                     baseline_rows, baseline_timing = environment.collect(active)
+                    check_rows(baseline_rows, stage.split, manifest)
                 with deployment(
                     environment,
                     candidate.payload,
@@ -121,7 +125,10 @@ class ExperimentRunner:
                     stage=stage.name,
                 ) as active:
                     rows, timing = environment.collect(active)
+                    check_rows(rows, stage.split, manifest)
                     metrics = exp.objective.score(rows, baseline_rows)["metrics"]
+                    if not math.isfinite(metrics["combined_score"]):
+                        raise ValueError("promotion score must be finite")
                     entry.update(
                         score=metrics["combined_score"],
                         metrics=metrics,

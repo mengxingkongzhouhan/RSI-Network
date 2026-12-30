@@ -8,7 +8,7 @@ evolution:
   language: cpp
   prompt: tasks/prompts/ub_dcqcn.txt
   api_header: ns3/ub-dcqcn-api.h
-  workloads: fast UB DCQCN task completion
+  workloads: development UB DCQCN task completion
   rewrite: Return one complete C++ plugin source file in a fenced cpp block.
   diff_rewrite: Use OpenEvolve SEARCH/REPLACE diffs on the complete C++ plugin.
   duplicate: "Duplicate or trivial DCQCN plugin change. Change the control logic."

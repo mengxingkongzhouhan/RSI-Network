@@ -63,12 +63,7 @@ def rdma_controller(program: Program) -> Artifact:
 
 def ub_dcqcn_plugin(program: Program) -> Artifact:
     started = time.monotonic()
-    try:
-        binary = ub.compile_plugin(program.payload)
-    except ub.InvalidCandidate:
-        raise
-    except Exception as exc:
-        raise InvalidCandidate(str(exc)) from exc
+    binary = ub.compile_plugin(program.payload)
     return _binary(binary, program, started)
 
 

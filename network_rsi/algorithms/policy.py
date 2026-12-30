@@ -49,7 +49,8 @@ def fingerprint(f):
             return names.get(n.id, n.id)
         if isinstance(n, ast.Constant):
             return checked(n.value)
-        if isinstance(n, ast.Call):
+        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                and n.func.id in FUNCS and not n.keywords):
             return (n.func.id, *(key(arg) for arg in n.args))
         if isinstance(n, ast.UnaryOp):
             return (type(n.op).__name__, key(n.operand))

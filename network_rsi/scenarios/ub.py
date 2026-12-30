@@ -1,11 +1,10 @@
 """UB (UnifiedBus) case directories as an RSI scenario."""
 
-import json
 import re
 import shutil
 from pathlib import Path
 
-from network_rsi.core import SPLITS, Scenario, read
+from network_rsi.core import SPLITS, Scenario, read, save
 from network_rsi.scenarios.catalog import manifest
 
 DEFAULT = Path(__file__).with_suffix(".json")
@@ -46,10 +45,13 @@ def check_cases(spec):
     return cases
 
 
-def prepare_ub(source, folder):
+def prepare_ub(source, folder, *, spec=None):
     path = folder / "ub.json"
-    shutil.copyfile(source, path)
-    spec = read(path)
+    if spec is None:
+        shutil.copyfile(source, path)
+        spec = read(path)
+    else:
+        save(path, spec)
     cases = check_cases(spec)
     ids = {split: [] for split in SPLITS}
     files = [path]
