@@ -66,13 +66,13 @@ class EvolutionSpec:
             score=trial.get("metrics", {}).get("combined_score", 0.0),
         )
 
-    def offline_generator(self) -> Callable[[int], str] | None:
+    def offline_generator(self, initial=None) -> Callable[[int], str] | None:
         if self.offline_formula:
             from network_rsi.evolution.offline import example
 
             return example
         if self.offline_sources:
-            sources = self.offline_sources
+            sources = tuple(s for s in self.offline_sources if s != initial) or self.offline_sources
 
             def generate(index: int) -> str:
                 return sources[index % len(sources)]
@@ -131,12 +131,14 @@ class ScenarioSpec:
     workload: str
     path: Path
     cases: dict[str, tuple[str, ...]] | None = None
+    network: dict | None = None
 
 
 @dataclass(frozen=True)
 class EvaluationSpec:
     objective: str
     weights: dict[str, float] | None = None
+    metrics: dict[str, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -177,6 +179,13 @@ class ExperimentSpec:
     candidates: dict[str, str] = field(default_factory=dict)
     base: Path = ROOT
     promotion: tuple[PromotionStage, ...] = ()
+    fixed: str | None = None
+
+    @property
+    def fixed_task(self):
+        if self.fixed is None:
+            return None
+        return "ub.dcqcn.v1" if self.task == "ub.lb.v1" else "ub.lb.v1"
 
 
 def _require_mapping(value, what):
@@ -243,8 +252,28 @@ def parse_search(data: dict | None) -> SearchSpec:
                       migration_interval=interval, diff_based_evolution=diff, cpp_dedup=cpp_dedup)
 
 
+UB_METRICS = {"mean_fct", "max_fct", "p99_fct", "throughput", "fairness", "queue_bytes"}
+UB_TASKS = {"congestion_control": "ub.dcqcn.v1", "load_balancing": "ub.lb.v1"}
+
+
 def parse_evaluation(config: dict) -> EvaluationSpec:
     objective = config.get("evaluation")
+    metrics = None
+    if isinstance(objective, dict):
+        _check_fields(objective, "evaluation", ("metrics",))
+        metrics = objective["metrics"]
+        if isinstance(metrics, list) and all(isinstance(k, str) for k in metrics):
+            if len(set(metrics)) != len(metrics):
+                raise ValueError("duplicate evaluation metrics")
+            metrics = dict.fromkeys(metrics, 1.0)
+        if not isinstance(metrics, dict) or not metrics or set(metrics) - UB_METRICS:
+            raise ValueError(f"evaluation.metrics must select from {sorted(UB_METRICS)}")
+        if any(type(v) not in (float, int) or not math.isfinite(v) or v <= 0
+               for v in metrics.values()):
+            raise ValueError("metric weights must be positive and finite")
+        objective = "ub_composite"
+    elif objective == "ub_composite":
+        raise ValueError("use evaluation.metrics to select UB metrics")
     if not isinstance(objective, str) or not objective:
         raise ValueError("evaluation must be a nonempty objective name")
     weights = config.get("evaluation_weights")
@@ -257,7 +286,7 @@ def parse_evaluation(config: dict) -> EvaluationSpec:
             if value != value or value in (float("inf"), float("-inf")):
                 raise ValueError("evaluation_weights values must be finite")
         weights = dict(weights)
-    return EvaluationSpec(objective=objective, weights=weights)
+    return EvaluationSpec(objective=objective, weights=weights, metrics=metrics)
 
 
 def parse_experiment(config: dict, base: Path) -> ExperimentSpec:
@@ -267,18 +296,51 @@ def parse_experiment(config: dict, base: Path) -> ExperimentSpec:
     _check_fields(
         config,
         "experiment",
-        ("task", "mode", "algorithm", "scenario", "environment", "evaluation"),
-        ("evolution", "evaluation_weights", "promotion"),
+        ("task", "mode", "algorithm", "evaluation"),
+        ("evolution", "evaluation_weights", "promotion", "network", "scenario", "environment"),
     )
     mode = config["mode"]
     if mode not in ("run", "compare", "evolve"):
         raise ValueError("mode must be run, compare or evolve")
     algorithm = _require_mapping(config["algorithm"], "algorithm")
-    _check_fields(algorithm, "algorithm", ("initial",), ("baseline", "candidates"))
+    task = UB_TASKS.get(config["task"], config["task"])
+    fixed = None
+    baseline = algorithm.get("baseline")
+    if ("network" in config) == ("scenario" in config):
+        raise ValueError("choose exactly one of network or scenario")
+    if "network" in config:
+        if task not in UB_TASKS.values():
+            raise ValueError("network requires congestion_control or load_balancing")
+        network = _require_mapping(config["network"], "network")
+        _check_fields(network, "network", ("topology", "traffic"),
+                      ("attributes", "stop_ms", "cases"))
+        scenario = ScenarioSpec("ub_case", base.resolve(), network=network)
+    else:
+        scenario = parse_scenario(config["scenario"], base)
+    if "cc" in algorithm or "lb" in algorithm:
+        if task not in UB_TASKS.values() or scenario.workload != "ub_case":
+            raise ValueError("paired CC/LB requires a UB task and UB scenario")
+        _check_fields(algorithm, "algorithm", ("cc", "lb"), ("baseline", "candidates"))
+        primary, other = ("lb", "cc") if task == "ub.lb.v1" else ("cc", "lb")
+        initial, fixed = algorithm[primary], algorithm[other]
+        if isinstance(baseline, dict):
+            _check_fields(baseline, "algorithm.baseline", ("cc", "lb"))
+            baseline = baseline[primary]
+        if any(not isinstance(v, str) or not v for v in (initial, fixed)):
+            raise ValueError("cc and lb must be seed names or source paths")
+    else:
+        _check_fields(algorithm, "algorithm", ("initial",), ("baseline", "candidates"))
+        initial = algorithm["initial"]
+        if task == "ub.lb.v1":
+            fixed = "dcqcn"
+        elif "network" in config:
+            fixed = "ecmp"
+    if baseline is not None and (not isinstance(baseline, str) or not baseline):
+        raise ValueError("baseline must be a seed name or source path")
     candidates = algorithm.get("candidates") or {}
     if not isinstance(candidates, dict):
         raise ValueError("algorithm.candidates must be a mapping")
-    environment = config["environment"]
+    environment = config.get("environment", "ns3_ub" if "network" in config else None)
     if not isinstance(environment, str) or not environment:
         raise ValueError("environment must be a nonempty string")
     stages = []
@@ -306,14 +368,15 @@ def parse_experiment(config: dict, base: Path) -> ExperimentSpec:
     if len(set(names)) != len(names):
         raise ValueError("promotion stage names must be unique")
     return ExperimentSpec(
-        task=config["task"],
+        task=task,
         mode=mode,
-        scenario=parse_scenario(config["scenario"], base),
+        scenario=scenario,
         environment=environment,
         evaluation=parse_evaluation(config),
         search=parse_search(config.get("evolution")),
-        initial=algorithm["initial"],
-        baseline=algorithm.get("baseline"),
+        initial=initial,
+        fixed=fixed,
+        baseline=baseline,
         candidates=dict(candidates),
         base=base,
         promotion=tuple(stages),
@@ -434,15 +497,18 @@ def experiment_to_dict(spec: ExperimentSpec) -> dict:
         "scenario": {
             "workload": spec.scenario.workload,
             "path": str(spec.scenario.path),
+            "network": spec.scenario.network,
             "cases": {split: list(names) for split, names in cases.items()} if cases else None,
         },
         "environment": spec.environment,
         "evaluation": {
             "objective": spec.evaluation.objective,
             "weights": spec.evaluation.weights,
+            "metrics": spec.evaluation.metrics,
         },
         "search": asdict(spec.search),
         "initial": spec.initial,
+        "fixed": spec.fixed,
         "baseline": spec.baseline,
         "candidates": dict(spec.candidates),
         "base": str(spec.base),
@@ -468,15 +534,18 @@ def experiment_from_dict(data: dict) -> ExperimentSpec:
         scenario=ScenarioSpec(
             workload=scenario["workload"],
             path=Path(scenario["path"]),
+            network=scenario.get("network"),
             cases={k: tuple(v) for k, v in cases.items()} if cases else None,
         ),
         environment=data["environment"],
         evaluation=EvaluationSpec(
             objective=evaluation["objective"],
+            metrics=evaluation.get("metrics"),
             weights=dict(evaluation["weights"]) if evaluation.get("weights") else None,
         ),
         search=SearchSpec(**data["search"]),
         initial=data["initial"],
+        fixed=data.get("fixed"),
         baseline=data.get("baseline"),
         candidates=dict(data.get("candidates") or {}),
         base=Path(data.get("base", ROOT)),

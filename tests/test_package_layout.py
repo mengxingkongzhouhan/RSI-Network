@@ -115,18 +115,24 @@ class PackageLayoutTests(unittest.TestCase):
             with self.subTest(config=path.name):
                 config = yaml.safe_load(path.read_text(encoding="utf8"))
                 spec = registry.parse_experiment(config, path.parent)
-                self.assertTrue(spec.scenario.path.is_file())
+                if spec.scenario.network is not None:
+                    self.assertEqual(spec.scenario.path, path.parent.resolve())
+                    self.assertEqual(spec.scenario.network, config["network"])
+                else:
+                    self.assertTrue(spec.scenario.path.is_file())
                 self.assertIn(spec.environment, registry.ENVIRONMENT_SPECS)
                 task = spec.task
-                algorithm = config["algorithm"]
+                if spec.fixed:
+                    other = "ub.dcqcn.v1" if task == "ub.lb.v1" else "ub.lb.v1"
+                    registry.ALGORITHMS[other].parse(registry.source(spec.fixed, other, path.parent))
                 if spec.initial not in registry.SEEDS:
                     initial = (path.parent / spec.initial).resolve()
                     self.assertEqual(initial.parent, ALGORITHM_DIR)
                     self.assertTrue(initial.is_file())
                 for value in (
-                    algorithm["initial"],
-                    algorithm["baseline"],
-                    *algorithm.get("candidates", {}).values(),
+                    spec.initial,
+                    spec.baseline,
+                    *spec.candidates.values(),
                 ):
                     registry.ALGORITHMS[task].parse(registry.source(value, task, path.parent))
 

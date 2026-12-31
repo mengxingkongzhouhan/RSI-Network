@@ -75,11 +75,13 @@ def compile_source(source, kind, reject, flags):
         return data
 
 
-def execute(name, args, cwd, plugin=None, timeout=300, rejected=RuntimeError):
+def execute(name, args, cwd, plugin=None, timeout=300, rejected=RuntimeError, *, lb_plugin=None):
     exe = require(name)
     env = environment()
     if plugin is not None:
         env["RSI_UB_CC_PLUGIN"] = str(plugin)
+    if lb_plugin is not None:
+        env["RSI_UB_LB_PLUGIN"] = str(lb_plugin)
     with subprocess.Popen(
         [str(exe), *args],
         cwd=cwd,

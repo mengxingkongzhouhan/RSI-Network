@@ -1,0 +1,28 @@
+id: ub.lb.v1
+suffix: .cc
+parser: ub_lb
+builder: ub_lb_plugin
+seeds:
+  ecmp:
+    file: network_rsi/algorithms/ub_ecmp.cc
+  least_queue:
+    file: network_rsi/algorithms/ub_least_queue.cc
+  round_robin:
+    file: network_rsi/algorithms/ub_round_robin.cc
+evolution:
+  kind: load_balancing
+  language: cpp
+  prompt: tasks/prompts/ub_lb.txt
+  api_header: ns3/ub-lb-api.h
+  workloads: development UB tasks
+  rewrite: Return one complete C++ function in a fenced cpp block.
+  diff_rewrite: Use OpenEvolve SEARCH/REPLACE diffs.
+  duplicate: Duplicate routing policy. Change the port selection logic.
+  max_code_length: 64000
+  max_tokens: 4096
+  timeout: 240
+  allow_diff: true
+  offline:
+    - network_rsi/algorithms/ub_round_robin.cc
+    - network_rsi/algorithms/ub_least_queue.cc
+    - network_rsi/algorithms/ub_ecmp.cc

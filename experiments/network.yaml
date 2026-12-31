@@ -1,0 +1,27 @@
+# Change task to congestion_control to tune cc while keeping lb fixed.
+mode: run
+task: load_balancing
+algorithm:
+  cc: dcqcn_early
+  lb: least_queue
+  baseline: {cc: dcqcn, lb: ecmp}
+network:
+  topology:
+    hosts: 4
+    bandwidth: 40Gbps
+    delay: 100ns
+    links: [[0, 4], [1, 4], [2, 5], [3, 5], [4, 6], [4, 7], [5, 6], [5, 7]]
+  traffic:
+    - {src: 0, dst: 2, bytes: 2000000}
+    - {src: 1, dst: 3, bytes: 2000000}
+  stop_ms: 20
+  cases:
+    - {name: parallel, split: development, seed: 1}
+    - name: incast
+      split: validation
+      seed: 2
+      traffic:
+        - {src: 0, dst: 2, bytes: 1000000}
+        - {src: 1, dst: 2, bytes: 1500000, start: 5us}
+evaluation:
+  metrics: {mean_fct: 0.5, p99_fct: 0.2, throughput: 0.2, fairness: 0.1}

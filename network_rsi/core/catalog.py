@@ -125,6 +125,10 @@ class Catalog:
         return (base / value).read_text(encoding="utf-8-sig")
 
     def scenario(self, spec: ScenarioSpec):
+        if spec.network is not None:
+            from network_rsi.scenarios.network import prepare_network
+
+            return replace(scenario_defs.UB, prepare=partial(prepare_network, network=spec.network))
         try:
             scenario = self.scenarios[spec.workload]
         except KeyError as exc:
@@ -140,6 +144,8 @@ class Catalog:
             raise ValueError(f"unknown objective: {spec.objective}") from exc
         if spec.weights:
             objective = replace(objective, score=partial(objective.score, weights=spec.weights))
+        if spec.metrics:
+            objective = replace(objective, score=partial(objective.score, metrics=spec.metrics))
         return objective
 
     def environment(self, name, task) -> Environment:
@@ -155,13 +161,23 @@ class Catalog:
             algorithm = self.algorithms[spec.task]
         except KeyError as exc:
             raise ValueError(f"unknown task: {spec.task}") from exc
+        builder = self.builders[spec.task]
+        if spec.fixed is not None:
+            other = spec.fixed_task
+            source = self.source(spec.fixed, other, spec.base)
+            builder = builder_registry.paired_builder(
+                builder, self.builders[other], self.algorithms[other].parse(source),
+                optimize_lb=spec.task == "ub.lb.v1",
+            )
+        elif spec.evaluation.metrics and "queue_bytes" in spec.evaluation.metrics:
+            raise ValueError("queue_bytes requires paired cc and lb plugins")
         return Experiment(
             folder,
             algorithm,
             self.scenario(spec.scenario),
             self.environment(spec.environment, spec.task),
             self.objective(spec.evaluation),
-            self.builders[spec.task],
+            builder,
         )
 
 

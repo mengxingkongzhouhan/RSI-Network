@@ -4,9 +4,7 @@ You may replace any part of DCQCN's host and switch behavior, but the complete
 result must remain a valid ns-3-UB congestion-control plugin. Preserve the
 public event hooks and event/lifecycle safety of the simulator. Do not
 disable, delay or fake the simulator's measurements.
-Maximize the geometric mean of baseline mean task completion latency / candidate
-mean task completion latency over {{workloads}}. A lower average FCT is better.
-The baseline uses the original DCQCN implementation.
+Optimize the configured objective over {{workloads}} with routing fixed.
 
 Required source shape (already present in the parent):
 

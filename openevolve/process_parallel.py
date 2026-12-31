@@ -32,13 +32,16 @@ class SerializableResult:
     error: Optional[str] = None
 
 
-def _worker_init(config_dict: dict, evaluation_file: str) -> None:
+def _worker_init(config_dict: dict, evaluation_file: str, setup=None) -> None:
     """Initialize worker process with necessary components"""
     global _worker_config
     global _worker_evaluation_file
     global _worker_evaluator
     global _worker_llm_ensemble
     global _worker_prompt_sampler
+
+    if setup is not None:
+        setup()
     
     # Store config for later use
     # Reconstruct Config object from nested dictionaries
@@ -297,7 +300,7 @@ class ProcessParallelController:
             'language': config.language,
         }
     
-    def start(self) -> None:
+    def start(self, setup=None) -> None:
         """Start the process pool"""
         # Convert config to dict for pickling
         # We need to be careful with nested dataclasses
@@ -307,7 +310,7 @@ class ProcessParallelController:
         self.executor = ProcessPoolExecutor(
             max_workers=self.num_workers,
             initializer=_worker_init,
-            initargs=(config_dict, self.evaluation_file)
+            initargs=(config_dict, self.evaluation_file, setup)
         )
         
         logger.info(f"Started process pool with {self.num_workers} processes")

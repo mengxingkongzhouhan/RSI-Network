@@ -4,6 +4,7 @@ import math
 from statistics import fmean, geometric_mean
 
 from network_rsi.core import SPLITS, Objective, check_rows
+from network_rsi.core.specs import UB_METRICS
 from network_rsi.evaluation.metrics import average, metrics
 
 
@@ -146,8 +147,8 @@ def _ub_measurement(row):
     return measured, ids
 
 
-def ub_tasks(rows, baseline, weights=None):
-    ratios = {}
+def _paired_ub(rows, baseline):
+    seen = set()
     for row, ref in zip(rows, baseline, strict=True):
         if any(row[k] != ref[k] for k in ("name", "seed", "total_tasks")):
             raise ValueError("unpaired UB task completion")
@@ -155,13 +156,72 @@ def ub_tasks(rows, baseline, weights=None):
         ref_mean, ref_ids = _ub_measurement(ref)
         if ids != ref_ids:
             raise ValueError("unpaired UB task IDs")
-        if row["name"] in ratios:
+        if row["name"] in seen:
             raise ValueError("duplicate UB case")
-        ratios[row["name"]] = ref_mean / mean
+        seen.add(row["name"])
+        yield row, ref, mean, ref_mean
+
+
+def ub_tasks(rows, baseline, weights=None):
+    ratios = {row["name"]: ref_mean / mean
+              for row, _, mean, ref_mean in _paired_ub(rows, baseline)}
     return dict(
         metrics=dict(combined_score=_geomean(ratios, weights), valid=1.0, **ratios),
         observations=rows,
     )
+
+
+def _network_metrics(row, names, mean):
+    """Absolute metrics from a completed task trace, independent of the policy."""
+    if "tasks" not in row:
+        raise ValueError("network metrics require raw UB tasks")
+    tasks = row["tasks"]
+    fct = sorted((t["finish_ps"] - t["start_ps"]) / 1000 for t in tasks)
+    result = {"mean_fct": mean, "max_fct": fct[-1],
+              "p99_fct": fct[math.ceil(0.99 * len(fct)) - 1]}
+    if "queue_bytes" in names:
+        peak = row.get("sampled_queue_bytes")
+        if type(peak) is not int or peak < 0:
+            raise ValueError("queue_bytes requires UB routing measurements")
+        result["queue_bytes"] = peak
+    if "throughput" in names or "fairness" in names:
+        sizes = [t.get("payload_bytes") for t in tasks]
+        if any(type(size) is not int or size <= 0 for size in sizes):
+            raise ValueError("throughput and fairness require positive payload sizes")
+        span = max(t["finish_ps"] for t in tasks) - min(t["start_ps"] for t in tasks)
+        result["throughput"] = 8000 * sum(sizes) / span  # Gbit/s
+        rates = [t["payload_bytes"] / (t["finish_ps"] - t["start_ps"]) for t in tasks]
+        result["fairness"] = sum(rates) ** 2 / (len(rates) * sum(r * r for r in rates))
+    return {name: result[name] for name in names}
+
+
+def ub_composite(rows, baseline, weights=None, *, metrics):
+    if not metrics or set(metrics) - UB_METRICS:
+        raise ValueError("invalid UB metrics")
+    ratios = {key: {} for key in metrics}
+    observations = []
+
+    def sizes(item):
+        return {t["task_id"]: t.get("payload_bytes") for t in item["tasks"]}
+
+    for row, ref, mean, ref_mean in _paired_ub(rows, baseline):
+        current = _network_metrics(row, metrics, mean)
+        reference = _network_metrics(ref, metrics, ref_mean)
+        if sizes(row) != sizes(ref):
+            raise ValueError("unpaired UB payloads")
+        observations.append({**row, "measurements": current})
+        for key, value in current.items():
+            original = reference[key]
+            if key in ("throughput", "fairness"):
+                ratio = value / original
+            elif key == "queue_bytes":
+                ratio = (original + 1) / (value + 1)
+            else:
+                ratio = original / value
+            ratios[key][row["name"]] = ratio
+    summary = {key: _geomean(values, weights) for key, values in ratios.items()}
+    return dict(metrics=dict(combined_score=_geomean(summary, metrics), valid=1.0, **summary),
+                observations=observations)
 
 
 OBJECTIVES = {
@@ -170,6 +230,7 @@ OBJECTIVES = {
     "max_batch_latency": Objective("batch_times", worst_batch),
     "routing_quality": Objective("flow_counts", flows),
     "ub_task_latency": Objective("ub_tasks", ub_tasks),
+    "ub_composite": Objective("ub_tasks", ub_composite),
 }
 
 
@@ -186,6 +247,7 @@ def rescore(archive, name=None):
     if set(records) != set(archive["programs"]) or ref not in records:
         raise ValueError("missing algorithm records")
     result = {}
+    measurements = {}
     weights = archive.get("evaluation_weights")
     for split in SPLITS:
         reference = records[ref][split]
@@ -195,5 +257,13 @@ def rescore(archive, name=None):
             check_rows(rows, split, archive["manifest"])
             if objective.observation_format == "ub_tasks" and any("tasks" not in r for r in rows):
                 raise ValueError("UB archives require raw task observations")
-            result[split][label] = objective.score(rows, reference, weights)["metrics"]
+            options = {"metrics": archive.get("evaluation_metrics")} if name == "ub_composite" else {}
+            assessed = objective.score(rows, reference, weights, **options)
+            result[split][label] = assessed["metrics"]
+            if name == "ub_composite":
+                measurements.setdefault(split, {})[label] = {
+                    row["name"]: row["measurements"] for row in assessed["observations"]
+                }
+    if measurements:
+        result["measurements"] = measurements
     return dict(objective=name, **result)

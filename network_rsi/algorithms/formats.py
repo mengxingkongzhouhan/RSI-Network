@@ -40,6 +40,13 @@ def ub_cc(source):
     return _cpp_program(source)
 
 
+def ub_lb(source):
+    from network_rsi.algorithms.ub_cc import check_source
+
+    check_source(source, routing=True)
+    return _cpp_program(source)
+
+
 def weights(tree, spec):
     jobs = []
     for case in spec["cases"]:
@@ -51,4 +58,4 @@ def weights(tree, spec):
     return jobs
 
 
-PARSERS = {"controller": controller, "balance": balance, "ub_cc": ub_cc}
+PARSERS = {"controller": controller, "balance": balance, "ub_cc": ub_cc, "ub_lb": ub_lb}

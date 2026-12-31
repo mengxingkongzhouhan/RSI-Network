@@ -164,6 +164,7 @@ class OpenEvolve:
 
         # Initialize improved parallel processing components
         self.parallel_controller = None
+        self.worker_setup = None
 
     def _setup_logging(self) -> None:
         """Set up logging"""
@@ -172,6 +173,7 @@ class OpenEvolve:
 
         # Set up root logger
         root_logger = logging.getLogger()
+        self._previous_log_level = root_logger.level
         root_logger.setLevel(getattr(logging, self.config.log_level))
 
         # Add file handler
@@ -186,8 +188,18 @@ class OpenEvolve:
         console_handler = logging.StreamHandler()
         console_handler.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s - %(message)s"))
         root_logger.addHandler(console_handler)
+        self._log_handlers = (file_handler, console_handler)
 
         logger.info(f"Logging to {log_file}")
+
+    def close(self):
+        """Release only the handlers created for this run, including on Windows."""
+        root = logging.getLogger()
+        for handler in self._log_handlers:
+            root.removeHandler(handler)
+            handler.close()
+        self._log_handlers = ()
+        root.setLevel(self._previous_log_level)
 
     def _load_initial_program(self) -> str:
         """Load the initial program from file"""
@@ -271,6 +283,7 @@ class OpenEvolve:
                 f"with {len(self.database.programs)} existing programs)"
             )
 
+        previous_signals = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
         # Initialize improved parallel processing
         try:
             self.parallel_controller = ProcessParallelController(
@@ -294,7 +307,7 @@ class OpenEvolve:
             signal.signal(signal.SIGINT, signal_handler)
             signal.signal(signal.SIGTERM, signal_handler)
 
-            self.parallel_controller.start()
+            self.parallel_controller.start(self.worker_setup)
 
             # When starting from iteration 0, we've already done the initial program evaluation
             # So we need to adjust the start_iteration for the actual evolution
@@ -313,6 +326,9 @@ class OpenEvolve:
             )
 
         finally:
+            for sig, previous in previous_signals.items():
+                if previous is not None:
+                    signal.signal(sig, previous)
             # Clean up parallel processing resources
             if self.parallel_controller:
                 self.parallel_controller.stop()

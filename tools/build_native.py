@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from network_rsi.native import WORK  # noqa: E402
-from tools.build_ns3_ub import install_cc_plugin_hook  # noqa: E402
+from tools.build_ns3_ub import install_cc_plugin_hook, install_lb_plugin_hook  # noqa: E402
 
 UPSTREAM = "https://gitcode.com/open-usim/ns-3-ub.git"
 REVISION = "b8a004745bae2995c8c6b927bf618e5547560419"
@@ -46,6 +46,7 @@ def append_once(path, line):
 
 def prepare(source):
     install_cc_plugin_hook(source)
+    install_lb_plugin_hook(source)
     append_once(
         source / "src/unified-bus/CMakeLists.txt",
         "target_link_libraries(unified-bus PRIVATE ${CMAKE_DL_LIBS})",

@@ -201,6 +201,7 @@ def run_experiment(exp, spec: ExperimentSpec, sources, search=None):
         manifest=manifest,
         programs={k: digest(v) for k, v in sources.items()},
         evaluation_weights=spec.evaluation.weights,
+        evaluation_metrics=spec.evaluation.metrics,
         observations=records,
         timings=timings,
     )

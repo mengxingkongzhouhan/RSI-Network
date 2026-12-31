@@ -3,7 +3,7 @@
 import asyncio
 import os
 import shutil
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 
 from network_rsi.core import read, save
@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 
 
 def configure(folder, rounds, model, profile: EvolutionSpec, islands, interval, diff=False,
-              *, cpp_dedup="structure", api_base=None):
+              *, cpp_dedup="structure", api_base=None, evaluation=None):
     import yaml
 
     cfg = yaml.safe_load((HERE / "config.yaml").read_text(encoding="utf8"))
@@ -46,6 +46,13 @@ def configure(folder, rounds, model, profile: EvolutionSpec, islands, interval, 
         ]
         break
     prompt = profile.prompt_text(names, diff=diff, cpp_dedup=cpp_dedup)
+    if profile.kind in ("congestion_control", "load_balancing"):
+        metrics = (evaluation.metrics if evaluation else None) or {"mean_fct": 1}
+        prompt += (
+            "\nMaximize the weighted geometric mean of improvements over baseline. "
+            f"Metric weights: {metrics}. Minimize FCT (ns) and sampled queue bytes. "
+            "Maximize payload throughput (Gbit/s) and Jain fairness of task rates.\n"
+        )
     if prompt:
         cfg["prompt"]["system_message"] = prompt
     cfg["language"] = profile.language
@@ -139,6 +146,7 @@ def adrs(exp, spec: ExperimentSpec, initial, *, live, key, endpoint=None):
         root, rounds, model, profile, opts.islands, opts.migration_interval, diff,
         cpp_dedup=opts.cpp_dedup,
         api_base=endpoint.api_base if live else None,
+        evaluation=spec.evaluation,
     )
     cfg = load_config(str(root / "config.yaml"))
     if profile.api_header:
@@ -146,9 +154,9 @@ def adrs(exp, spec: ExperimentSpec, initial, *, live, key, endpoint=None):
     service = (
         nullcontext(endpoint.api_base)
         if live
-        else offline.local_api(profile.offline_generator(), diff=diff)
+        else offline.local_api(profile.offline_generator(initial), diff=diff)
     )
-    with worker_context(root, profile, diff), service as url:
+    with worker_context(root, profile, diff), service as url, ExitStack() as cleanup:
         # The key is added only in memory, never to the archived config.yaml.
         cfg.llm = LLMConfig(
             models=[LLMModelConfig(name=model)],
@@ -166,6 +174,9 @@ def adrs(exp, spec: ExperimentSpec, initial, *, live, key, endpoint=None):
             config=cfg,
             output_dir=str(root),
         )
+        cleanup.callback(driver.close)
+        # Spawned workers also record feedback for callers using the Python API.
+        driver.worker_setup = install_feedback
         if profile.shared_budget:
             global_migrations(driver.database, root)
             if live and profile.resume_env and os.getenv(profile.resume_env):

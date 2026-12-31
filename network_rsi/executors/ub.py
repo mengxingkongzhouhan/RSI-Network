@@ -1,4 +1,4 @@
-"""Run ns-3-UB cases on Linux or in the Windows-hosted guest with a candidate congestion-control plugin."""
+"""Run the same UB cases and CC/LB plugins on Linux and in the Windows guest."""
 
 import csv
 import json
@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from network_rsi import native
+from network_rsi.builders import UbPlugins
 from network_rsi.core import Environment, InvalidCandidate
 from network_rsi.executors.guest import VM, boot_text, cpio
 
@@ -20,6 +21,7 @@ export LD_LIBRARY_PATH=/lib
 /lib/ld-linux-x86-64.so.2 /ub-quick-example --case-path=/case --stop-ms={stop_ms} --rng-run={seed} > /tmp/ub.out 2>&1
 code=$?
 echo "RSI_UB_EXIT=$code"
+/bin/busybox grep '^RSI_LB ' /tmp/ub.out
 /bin/busybox awk -F, 'FNR==1{{next}} $2=="WQE Starts"{{if (!($3 in start)) start[$3]=$1}} $2=="WQE Completes"{{if (!($3 in finish) || $1>finish[$3]) finish[$3]=$1}} END{{for (t in start) if (t in finish) printf "RSI_TASK %s %s %s\\n", t, start[t], finish[t]}}' /case/runlog/TaskTrace_node_*.csv
 if [ $code -ne 0 ]; then /bin/busybox tail -n 30 /tmp/ub.out; fi
 echo "RSI_UB_DONE"
@@ -35,6 +37,18 @@ def check_ub():
         raise RuntimeError("ns3_ub UB guest image is missing; run tools/build_ns3_ub.py first")
 
 
+def _routing_stats(artifact, output):
+    if not isinstance(artifact, UbPlugins):
+        return {}
+    match = re.search(r"(?m)^RSI_LB (\d+) (\d+) (\d+)\s*$", output)
+    if not match:
+        raise RuntimeError("Missing UB routing measurements. Rebuild ns-3-UB with the LB hook.")
+    calls, multipath, peak = map(int, match.groups())
+    if not calls or multipath > calls:
+        raise RuntimeError("Invalid UB routing measurements")
+    return dict(route_calls=calls, multipath_calls=multipath, sampled_queue_bytes=peak)
+
+
 def _native_times(case, artifact):
     # The UB runner replaces runlog in its case directory. Work on a private
     # copy to keep archived inputs immutable and concurrent runs independent.
@@ -45,16 +59,22 @@ def _native_times(case, artifact):
             if path.is_file():
                 shutil.copyfile(path, folder / path.name)
         plugin = None
+        options = {}
+        if isinstance(artifact, UbPlugins):
+            lb = Path(td) / "lb.so"
+            lb.write_bytes(artifact.lb)
+            options["lb_plugin"] = lb
         if artifact is not None:
             plugin = Path(td) / "policy.so"
-            plugin.write_bytes(artifact)
+            plugin.write_bytes(artifact.cc if isinstance(artifact, UbPlugins) else artifact)
         args = [
             f"--case-path={folder}",
             f"--stop-ms={int(case.get('stop_ms', 5))}",
             f"--rng-run={int(case['seed'])}",
         ]
         started = time.monotonic()
-        native.execute("ub-quick-example", args, folder, plugin=plugin, rejected=InvalidCandidate)
+        output = native.execute("ub-quick-example", args, folder, plugin=plugin,
+                                rejected=InvalidCandidate, **options)
         elapsed = time.monotonic() - started
         logs = sorted((folder / "runlog").glob("TaskTrace_node_*.csv"))
         if not logs:
@@ -71,7 +91,8 @@ def _native_times(case, artifact):
                         starts.setdefault(tid, stamp)
                     else:
                         ends[tid] = max(ends.get(tid, stamp), stamp)
-        return [(i, t, ends[i]) for i, t in starts.items() if i in ends], elapsed
+        times = [(i, t, ends[i]) for i, t in starts.items() if i in ends]
+        return times, elapsed, _routing_stats(artifact, output)
 
 
 def _guest_times(case, artifact):
@@ -82,8 +103,12 @@ def _guest_times(case, artifact):
             entries.append(("case/" + path.name, 0o100644, path.read_bytes()))
     plugin_env = ""
     if artifact is not None:
-        entries.append(("policy.so", 0o100755, artifact))
+        cc = artifact.cc if isinstance(artifact, UbPlugins) else artifact
+        entries.append(("policy.so", 0o100755, cc))
         plugin_env = "export RSI_UB_CC_PLUGIN=/policy.so\n"
+        if isinstance(artifact, UbPlugins):
+            entries.append(("lb.so", 0o100755, artifact.lb))
+            plugin_env += "export RSI_UB_LB_PLUGIN=/lb.so\n"
     init = INIT.format(
         plugin_env=plugin_env,
         stop_ms=int(case.get("stop_ms", 5)),
@@ -111,21 +136,27 @@ def _guest_times(case, artifact):
         if line.startswith("RSI_TASK "):
             _, task_id, start_ps, finish_ps = line.split()
             times.append((int(task_id), int(start_ps), int(finish_ps)))
-    return times, elapsed
+    return times, elapsed, _routing_stats(artifact, output)
 
 
-def _run_case(case, artifact: bytes | None) -> tuple[dict, float]:
+def _run_case(case, artifact: bytes | UbPlugins | None) -> tuple[dict, float]:
     runner = _native_times if native.ENABLED else _guest_times
-    times, elapsed = runner(case, artifact)
+    times, elapsed, stats = runner(case, artifact)
     with (Path(case["path"]) / "traffic.csv").open(encoding="utf-8-sig", newline="") as stream:
-        ids = [int(row["taskId"]) for row in csv.DictReader(stream)]
+        pairs = [(int(row["taskId"]), int(row.get("dataSize(Byte)", 0)))
+                 for row in csv.DictReader(stream)]
+    sizes = dict(pairs)
+    ids = [tid for tid, size in pairs]
+    if len(sizes) != len(ids):
+        raise ValueError("duplicate UB task IDs")
     expected = len(ids)
     if sorted(i for i, _, _ in times) != sorted(ids):
         raise InvalidCandidate(
             f"UB case {case['name']} completed {len(times)}/{expected} tasks or mismatched IDs"
         )
     tasks = [
-        dict(task_id=i, start_ps=start, finish_ps=end, fct_ns=(end - start) / 1000.0)
+        dict(task_id=i, start_ps=start, finish_ps=end, fct_ns=(end - start) / 1000.0,
+             payload_bytes=sizes[i])
         for i, start, end in times
     ]
     fcts = [task["fct_ns"] for task in tasks]
@@ -139,6 +170,7 @@ def _run_case(case, artifact: bytes | None) -> tuple[dict, float]:
         mean_ns=sum(fcts) / len(fcts),
         max_ns=max(fcts),
         tasks=tasks,
+        **stats,
     )
     return row, elapsed
 
@@ -158,7 +190,7 @@ def run_ub_plugin(artifact, cases, output):
 
 
 DCQCN = Environment(
-    frozenset({"ub.dcqcn.v1"}), "ub_case", "ub_tasks", check_ub, run_ub_plugin
+    frozenset({"ub.dcqcn.v1", "ub.lb.v1"}), "ub_case", "ub_tasks", check_ub, run_ub_plugin
 )
 
 __all__ = ["DCQCN", "GUEST_IMAGE", "run_ub_plugin"]

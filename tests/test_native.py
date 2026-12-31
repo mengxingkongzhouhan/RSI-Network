@@ -139,11 +139,19 @@ class NativeTests(unittest.TestCase):
             "Ptr<UbCongestionControl> UbCongestionControl::Create(UbNodeType_t nodeType)\n{\n}\n"
         )
         header = protocol / "ub-dcqcn.h"
+        routing = protocol / "ub-routing-process.cc"
+        routing.write_text(
+            "namespace ns3 {\nUbRoutingProcess::SelectCandidateFromView()\n{\n"
+            "    if (m_multipathSelector == MultipathSelector::ADAPTIVE) {}\n}\n}\n"
+        )
         header.write_text("class Host {\n  private:\n};\nclass Switch {\nprivate:\n};\n")
         build_native.prepare(self.root)
         build_native.prepare(self.root)
         self.assertEqual(header.read_text().count("protected:"), 2)
         self.assertEqual(cc.read_text().count("dlopen("), 1)
+        self.assertEqual(routing.read_text().count("static RsiRouter router"), 1)
+        self.assertEqual(routing.read_text().count('#include "rsi-ub-lb-hook.h"'), 1)
+        self.assertTrue((protocol / "rsi-ub-lb-api.h").is_file())
         self.assertEqual((scratch / "CMakeLists.txt").read_text().count("include("), 1)
         self.assertEqual((ub_dir / "CMakeLists.txt").read_text().count("CMAKE_DL_LIBS"), 1)
 

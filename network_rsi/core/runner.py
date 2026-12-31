@@ -2,6 +2,7 @@
 
 import math
 import re
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -32,6 +33,7 @@ class ExperimentRunner:
                 if (
                     not re.fullmatch("[a-z][a-z0-9_-]{0,48}", name)
                     or name in {
+                        "fixed",
                         "baseline", "initial", "frozen", "winner",
                         "initial_program", "con", "prn", "aux", "nul",
                     }
@@ -53,6 +55,14 @@ class ExperimentRunner:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         label = ("live" if live else "offline") if spec.mode == "evolve" else spec.mode
         folder = self.root / "runs" / f"{stamp}-{label}-{spec.task}"
+        if spec.fixed is not None:
+            # Freeze the companion before creating either the local builder or
+            # the ADRS workers. Both read the same archived source file.
+            fixed = self.catalog.source(spec.fixed, spec.fixed_task, spec.base)
+            folder.mkdir(parents=True)
+            snapshot = folder / "fixed.cc"
+            snapshot.write_text(fixed, encoding="utf8")
+            spec = replace(spec, fixed=str(snapshot.resolve()))
         exp = self.catalog.experiment(folder, spec)
         sources = self.sources(spec)
         for code in sources.values():
@@ -62,7 +72,8 @@ class ExperimentRunner:
             from network_rsi.evolution.search import build_search
 
             search = build_search(spec, live, key, model_config=model_config)
-        folder.mkdir(parents=True)
+        if spec.fixed is None:
+            folder.mkdir(parents=True)
         print(f"Experiment: {folder}", flush=True)
         archive = RunArchive(folder)
         archive.save_settings(experiment_to_dict(spec))

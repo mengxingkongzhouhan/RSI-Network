@@ -13,7 +13,7 @@ cd RSI-Network
 JOBS=4 bash tools/setup_linux.sh
 ```
 
-首次安装需联网。脚本创建 `.venv`，通过 pip 安装依赖，从 [GitCode](https://gitcode.com/open-usim/ns-3-ub) 获取固定提交 `b8a004745bae2995c8c6b927bf618e5547560419`，在 `.local/native/` 内编译两个仿真程序并检查 ELF 架构。随后执行拓扑探测和两个 DCQCN 用例。成功时应看到 `1920/1920` 和 `NATIVE_SMOKE_OK`。这些步骤不会调用付费模型。
+首次安装需联网。脚本创建 `.venv`，通过 pip 安装依赖，从 [GitCode](https://gitcode.com/open-usim/ns-3-ub) 获取固定提交 `b8a004745bae2995c8c6b927bf618e5547560419`，在 `.local/native/` 内编译两个仿真程序并检查 ELF 架构。随后执行拓扑探测、两个 DCQCN 用例和共享网络的双插件试跑。成功时应看到 `1920/1920` 和 `NATIVE_SMOKE_OK`。这些步骤不会调用付费模型。
 
 - 需要支持 C++20 的 GCC 10.1 及以上版本，建议 GCC 12 和 CMake 3.20 及以上版本。内存不足可改用 `JOBS=1` 重跑。
 - 使用 Python 3.11–3.13。首次安装可设置 `PYTHON=/path/to/python3.11`。aarch64 上若没有合适的解释器，脚本从 GitHub 下载 [python-build-standalone](https://github.com/astral-sh/python-build-standalone) 的 CPython 3.11，核对 SHA-256 后解压到项目内，不替换系统 Python。
@@ -29,7 +29,25 @@ python run.py --moe
 TEST_NS3=1 TEST_ADRS=1 python -m unittest discover -s tests -v
 ```
 
-结果保存在 `runs/`。**原生模式只适合可信源码。** DCQCN 插件会加载进本机 ns-3 进程，MoE 和选路控制器在同一账户的子进程中运行。候选代码有该用户的文件和网络访问权限。使用专用普通账户，在自动运行模型生成的 C++ 前自行配置隔离措施。
+结果保存在 `runs/`。**原生模式只适合可信源码。** UB 拥塞控制和负载均衡插件会加载进本机 ns-3 进程，MoE 控制器在同一账户的子进程中运行。候选代码有该用户的文件和网络访问权限。使用专用普通账户，在自动运行模型生成的 C++ 前自行配置隔离措施。
+
+## 用同一个 UB 网络对比拥塞控制和负载均衡
+
+直接修改 [experiments/network.yaml](experiments/network.yaml)。已部署的旧版本需要先重建一次 ns-3-UB 来安装选路接口。Linux 使用 `python tools/build_native.py --jobs 4`，Windows 使用下文的 `tools/build_ns3_ub.py`。完成后，两端都可以运行
+
+```bash
+python run.py --experiment experiments/network.yaml --mode compare
+```
+
+| 要改的内容 | YAML 字段 |
+|---|---|
+| 对比或进化哪一侧 | `task: load_balancing` 固定拥塞控制，`task: congestion_control` 固定选路 |
+| 算法组合 | `algorithm.cc`、`algorithm.lb` 均支持内置名称和源码路径，`algorithm.baseline` 分别配置基准 |
+| 拓扑 | `network.topology` 支持内联链路、外部 YAML 或 UB 目录 |
+| 流量 | `network.traffic` 支持内联流、外部 YAML 和 UB CSV |
+| 指标 | `evaluation.metrics` 选择平均、最大或 P99 完成时间、吞吐量、公平性和队列采样值，可独立加权 |
+
+完整示例、算法接口、验证集划分、单位和重新评分命令见[共享网络实验指南](docs/shared-network.zh-CN.md)。旧的 DCQCN、EP128 和双路径实验配置继续有效。
 
 ## 模块化实验入口
 
@@ -336,7 +354,7 @@ python -m venv .venv
 
 脚本用 Zig 交叉编译 ns-3-UB 的 core/network/stats/point-to-point/unified-bus 模块、本项目场景和 `ub-quick-example`，生成 `.local/ns3-ub/network-rsi`（来宾内仿真可执行文件）、`.local/guest/ns3ub.cpio` 与 `.local/guest/ns3ub_cc.cpio`。它还会给 ns-3-UB 的 `UbCongestionControl::Create` 增加可选的 `RSI_UB_CC_PLUGIN` 动态插件入口；未设置该环境变量时仍使用原生 CAQM/DCQCN。宿主机上的实验 YAML 使用 `environment: ns3_ub`；仓库提供 [ns3_ub_balance.yaml](experiments/ns3_ub_balance.yaml) 和 [ns3_ub_moe.yaml](experiments/ns3_ub_moe.yaml) 两个对照配置。
 
-所有仿真模式（包括 `--evaluate`、`--moe-evaluate`、`--moe`、`--moe-replay` 和 `--topology`）与模块化实验统一共用 `ns3ub.cpio`。UB DCQCN 插件使用专用镜像 `ns3ub_cc.cpio`。缺失镜像时请重新构建；不存在宿主原生 ns-3 回退路径。
+Windows 的 `--evaluate`、`--moe-evaluate`、`--moe`、`--moe-replay` 和 `--topology` 使用 `ns3ub.cpio`。UB 场景使用 `ns3ub_cc.cpio`，由 `RSI_UB_CC_PLUGIN` 和 `RSI_UB_LB_PLUGIN` 分别指定拥塞控制和选路插件。未指定选路插件时沿用仿真器原有逻辑。Linux 原生运行不需要来宾镜像。
 
 ### ns-3-UB DCQCN 算法替换
 

@@ -6,10 +6,13 @@ import os
 from network_rsi.algorithms.policy import MAX_CHARS
 from network_rsi.evolution.trials import record, trials_dir
 
+CPP_TASKS = {"whole", "congestion_control", "load_balancing"}
+HISTORY_TASKS = CPP_TASKS | {"fabric"}
+
 
 def latest_feedback():
     folder = trials_dir()
-    if folder and os.getenv("RSI_TASK") in ("whole", "fabric", "congestion_control"):
+    if folder and os.getenv("RSI_TASK") in HISTORY_TASKS:
         history = []
         for p in sorted(folder.glob("*.json"))[-12:]:
             t = json.loads(p.read_text(encoding="utf8"))
@@ -19,6 +22,9 @@ def latest_feedback():
                 candidate = t["candidate"]
                 values = [round(r["mean_ns"]/1000, 4) for r in t["observations"]]
                 history.append(f"{candidate} -> {values} us, score {t['metrics']['combined_score']:.6f}")
+                for row in t["observations"]:
+                    if "measurements" in row:
+                        history.append(f"{row['name']} {row['measurements']}")
                 if "queue_ratio" in t["metrics"]:
                     for row in t["observations"]:
                         r = row["rdma"]
@@ -50,7 +56,7 @@ def install_feedback():
     class FeedbackLLM(OpenAILLM):
         def __init__(self, model_cfg=None):
             super().__init__(model_cfg)
-            if os.getenv("RSI_TASK") in ("whole", "fabric", "congestion_control"):
+            if os.getenv("RSI_TASK") in HISTORY_TASKS:
                 self.client.max_retries = 0
 
         async def generate_with_context(self, system_message, messages, **kwargs):
@@ -71,13 +77,10 @@ def install_feedback():
                 response = prior["response"]
             else:
                 response = await super().generate_with_context(system_message, messages, **kwargs)
-            default_language = "cpp" if os.getenv("RSI_TASK") in ("whole", "congestion_control") else "python"
+            default_language = "cpp" if os.getenv("RSI_TASK") in CPP_TASKS else "python"
             language = os.getenv("RSI_LANGUAGE", default_language)
-            record_response = os.getenv("RSI_TASK") in (
-                "whole", "routing", "fabric", "congestion_control"
-            )
-            if record_response:
-                with (trials_dir().parent / "responses.jsonl").open("a", encoding="utf8") as f:
+            if folder and os.getenv("RSI_TASK"):
+                with (folder.parent / "responses.jsonl").open("a", encoding="utf8") as f:
                     f.write(json.dumps({"model": self.model, "response": response}) + "\n")
             # ADRS drops these two cases before calling evaluate().
             if os.getenv("RSI_DIFF") == "1":
@@ -91,7 +94,7 @@ def install_feedback():
             code = parse_full_rewrite(response or "", "cpp" if language == "cpp" else "python")
             if not code:
                 record("", rejection="Empty reply. Return a complete cpp block." if language == "cpp" else
-                       f"Empty reply. Return one Python code block defining weight_a.")
+                       "Empty reply. Return one Python code block defining weight_a.")
             elif len(code) > limit:
                 record(code, rejection=f"Policy has {len(code)} characters, limit {limit}. Shorten it.")
             return response or ""

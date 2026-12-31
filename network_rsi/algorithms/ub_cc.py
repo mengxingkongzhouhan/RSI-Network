@@ -25,24 +25,28 @@ UB_HEADERS = {
 ALLOWED_INCLUDES = {f'#include "{header}"' for header in UB_HEADERS}
 
 
-def check_source(source):
+def check_source(source, *, routing=False):
+    entry = "rsi_select_port" if routing else "rsi_create_cc"
     if not isinstance(source, str) or not source.isascii():
-        raise InvalidCandidate("UB congestion plugin must be ASCII C++ source")
+        raise InvalidCandidate("UB plugin must be ASCII C++ source")
     if not 1 <= len(source) <= LIMIT:
-        raise InvalidCandidate(f"UB congestion plugin must be 1..{LIMIT} characters")
-    if "rsi_create_cc" not in source:
-        raise InvalidCandidate("UB congestion plugin must export rsi_create_cc")
+        raise InvalidCandidate(f"UB plugin must be 1..{LIMIT} characters")
+    if entry not in source:
+        raise InvalidCandidate(f"UB plugin must export {entry}")
     for line in source.splitlines():
         if line.lstrip().startswith("#"):
-            if line.strip() not in ALLOWED_INCLUDES:
+            if routing or line.strip() not in ALLOWED_INCLUDES:
                 raise InvalidCandidate(f"unsupported preprocessor directive: {line.strip()[:120]}")
     if re.search(r"\\|\x00|\b(?:asm|_Pragma)\b|__", source):
         raise InvalidCandidate("unsupported compiler escape, extension or double-underscore identifier")
     return source
 
 
-def compile_plugin(source):
-    check_source(source)
+def compile_plugin(source, *, routing=False):
+    check_source(source, routing=routing)
+    if routing:
+        api = (ROOT / "ns3/ub-lb-api.h").read_text(encoding="ascii")
+        source = api.replace("#pragma once", "") + "\n" + source
     if native.ENABLED:
         if any(not (native.INCLUDE / header).is_file() for header in UB_HEADERS):
             raise RuntimeError("Missing ns-3-UB headers. Run bash tools/setup_linux.sh first.")
@@ -87,10 +91,10 @@ def compile_plugin(source):
             detail = result.stderr.decode("utf8", "replace")[-1200:]
             if result.returncode != 1:
                 raise RuntimeError(f"UB compiler exited abnormally ({result.returncode}): {detail}")
-            raise InvalidCandidate("UB congestion plugin build failed: " + detail)
+            raise InvalidCandidate("UB plugin build failed: " + detail)
         binary = target.read_bytes()
     if len(binary) > 8 * 1024 * 1024:
-        raise InvalidCandidate("UB congestion plugin exceeds 8 MiB")
+        raise InvalidCandidate("UB plugin exceeds 8 MiB")
     return binary
 
 

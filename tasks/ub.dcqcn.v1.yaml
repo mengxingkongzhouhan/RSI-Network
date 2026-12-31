@@ -17,7 +17,12 @@ evolution:
   timeout: 240
   top_programs: 1
   allow_diff: true
+  offline:
+    - network_rsi/algorithms/ub_dcqcn_early.cc
+    - network_rsi/algorithms/ub_dcqcn_seed.cc
 
 seeds:
   dcqcn:
     file: network_rsi/algorithms/ub_dcqcn_seed.cc
+  dcqcn_early:
+    file: network_rsi/algorithms/ub_dcqcn_early.cc

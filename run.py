@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import os
 from datetime import datetime
 from pathlib import Path
 
@@ -72,12 +71,17 @@ def main():
     parser.add_argument(
         "--mode", choices=["run", "compare", "evolve"], help="override experiment mode"
     )
-    parser.add_argument("--objective", help="alternative scorer for --rescore")
+    scorers = parser.add_mutually_exclusive_group()
+    scorers.add_argument("--objective", help="alternative scorer for --rescore")
+    scorers.add_argument("--evaluation-config", type=Path, metavar="YAML",
+                         help="read only evaluation and evaluation_weights when rescoring")
     args = parser.parse_args()
     if args.model_config and not args.live:
         parser.error("--model-config requires --live")
-    if args.mode and not args.experiment or args.objective and not args.rescore:
-        parser.error("--mode requires --experiment; --objective requires --rescore")
+    if args.mode and not args.experiment:
+        parser.error("--mode requires --experiment")
+    if (args.objective or args.evaluation_config) and not args.rescore:
+        parser.error("--objective and --evaluation-config require --rescore")
     if args.experiment or args.rescore:
         if (
             args.topology
@@ -92,7 +96,17 @@ def main():
         from network_rsi.evaluation import rescore
 
         if args.rescore:
-            result = rescore(read(args.rescore / "observations.json"), args.objective)
+            archive = read(args.rescore / "observations.json")
+            if args.evaluation_config:
+                import yaml
+
+                from network_rsi.core.specs import parse_evaluation
+
+                config = yaml.safe_load(args.evaluation_config.read_text(encoding="utf-8-sig"))
+                scoring = parse_evaluation(config)
+                archive.update(objective=scoring.objective, evaluation_weights=scoring.weights,
+                               evaluation_metrics=scoring.metrics)
+            result = rescore(archive, args.objective)
             target = args.rescore / ("rescore-" + result["objective"] + ".json")
             save(target, result)
         else:
@@ -180,6 +194,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-elif __name__ == "__mp_main__" and os.getenv("RSI_RUN"):
-    # Spawned workers import the launcher afresh on Windows.
-    install_feedback()

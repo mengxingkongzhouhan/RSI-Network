@@ -6,6 +6,8 @@ how controllers or formulas are compiled.
 """
 
 import time
+from dataclasses import dataclass
+from functools import cache
 from hashlib import sha256
 
 from network_rsi.algorithms import whole_policy as cc
@@ -67,12 +69,44 @@ def ub_dcqcn_plugin(program: Program) -> Artifact:
     return _binary(binary, program, started)
 
 
+def ub_lb_plugin(program: Program) -> Artifact:
+    started = time.monotonic()
+    binary = ub.compile_plugin(program.payload, routing=True)
+    return _binary(binary, program, started)
+
+
+@dataclass(frozen=True)
+class UbPlugins:
+    cc: bytes
+    lb: bytes
+
+
+def paired_builder(primary, companion, fixed, *, optimize_lb):
+    """Compile the fixed policy once per experiment, outside candidate search."""
+    @cache
+    def fixed_artifact():
+        return companion.build(fixed)
+
+    def build(program):
+        other = fixed_artifact()
+        candidate = primary.build(program)
+        cc, lb = (other, candidate) if optimize_lb else (candidate, other)
+        return Artifact(
+            UbPlugins(cc.payload, lb.payload),
+            sha256((cc.digest + lb.digest).encode()).hexdigest(),
+            {**candidate.metadata, "cc_sha256": cc.digest, "lb_sha256": lb.digest},
+        )
+
+    return Builder(build)
+
+
 BUILDERS = {
     "identity": Builder(identity),
     "moe_controller": Builder(moe_controller),
     "runtime_router": Builder(runtime_router),
     "rdma_controller": Builder(rdma_controller),
     "ub_dcqcn_plugin": Builder(ub_dcqcn_plugin),
+    "ub_lb_plugin": Builder(ub_lb_plugin),
 }
 
 

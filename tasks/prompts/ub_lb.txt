@@ -1,0 +1,9 @@
+Optimize the UB next-hop selector over {{workloads}}. Congestion control is fixed.
+{{rewrite}}
+{{cpp_search}}
+The simulator supplies this header. Do not repeat it or use includes or macros.
+{{api_types}}
+The selector runs for data and control packets. Return a valid zero-based index
+into the current candidate array, never a port id. count is positive and varies
+by node. queue_bytes measures the priority queue plus the port transmission queue.
+Avoid excessive reordering. Do not modify packets or simulator measurements.

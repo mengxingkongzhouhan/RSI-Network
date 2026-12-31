@@ -47,4 +47,5 @@ python -m pip check
 python tools/build_native.py --jobs "${JOBS:-4}"
 python run.py --topology
 python run.py --experiment experiments/ub_dcqcn_smoke.yaml
+python run.py --experiment experiments/network.yaml --mode run
 echo "NATIVE_SMOKE_OK"

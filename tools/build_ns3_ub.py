@@ -200,6 +200,33 @@ def install_cc_plugin_hook(home: Path):
         header.write_text(exposed, encoding="utf8")
 
 
+def install_lb_plugin_hook(home: Path):
+    """Keep the original route selector as the fallback for older experiments."""
+    protocol = home / "src/unified-bus/model/protocol"
+    path = protocol / "ub-routing-process.cc"
+    text = path.read_text(encoding="utf8")
+    include = '#include "rsi-ub-lb-hook.h"'
+    if include not in text:
+        marker = "    if (m_multipathSelector == MultipathSelector::ADAPTIVE)"
+        start = text.find("UbRoutingProcess::SelectCandidateFromView(")
+        if start < 0 or text.find(marker, start) < 0 or "namespace ns3 {" not in text:
+            raise SystemExit("unexpected ns-3-UB route selector; use the pinned ns-3-UB revision")
+        hook = """    static RsiRouter router;
+    if (router.select)
+    {
+        return router.route(m_nodeId, key, inPort, candidates, selectedShortestPath);
+    }
+"""
+        text = text[:start] + text[start:].replace(marker, hook + marker, 1)
+        text = text.replace("namespace ns3 {", include + "\n\nnamespace ns3 {", 1)
+        path.write_text(text, encoding="utf8")
+    for name in ("ub-lb-api.h", "ub-lb-hook.h"):
+        target = protocol / ("rsi-" + name)
+        content = (ROOT / "ns3" / name).read_bytes()
+        if not target.exists() or target.read_bytes() != content:
+            target.write_bytes(content)
+
+
 def configure_and_build(home: Path, jobs: int, env, cmake: Path, *, reconfigure=False):
     cache = home / "cmake-cache"
     if reconfigure or not (cache / "CMakeCache.txt").is_file():
@@ -368,6 +395,7 @@ def main():
     env = toolchain_environment()
     started = time.time()
     install_cc_plugin_hook(home)
+    install_lb_plugin_hook(home)
     libs = configure_and_build(
         home, args.jobs, env, cmake, reconfigure=args.reconfigure
     )
