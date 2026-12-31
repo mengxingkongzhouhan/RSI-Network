@@ -1,11 +1,11 @@
-// Only the disposable Linux guest launches a controller. Its stdout is a
-// binary pipe, never the simulator's result stream or QEMU's serial console.
+// A trusted native worker or a low-privilege guest worker communicates
+// with the simulator over a binary pipe.
 #pragma once
 #include "policy-api.h"
 #include "lb-api.h"
 #include <cmath>
 #include <stdexcept>
-#ifdef RSI_GUEST
+#if defined(RSI_GUEST) || defined(RSI_NATIVE)
 #include <csignal>
 #include <sys/prctl.h>
 #include <sys/resource.h>
@@ -15,7 +15,7 @@
 
 namespace cc {
 class Client {
-#ifdef RSI_GUEST
+#if defined(RSI_GUEST) || defined(RSI_NATIVE)
     int input = -1, output = -1;
     pid_t pid = -1;
 
@@ -30,7 +30,7 @@ class Client {
     }
 #endif
 public:
-#ifdef RSI_GUEST
+#if defined(RSI_GUEST) || defined(RSI_NATIVE)
     template <typename Request, typename Reply>
     void transact(Request& request, Reply& reply) {
         exchange(&request, sizeof(request), true);
@@ -38,7 +38,7 @@ public:
     }
 #endif
     Client() {
-#ifdef RSI_GUEST
+#if defined(RSI_GUEST) || defined(RSI_NATIVE)
         int a[2], b[2];
         if (pipe(a) || pipe(b) || (pid=fork()) < 0) throw std::runtime_error("policy pipe failed");
         if (!pid) {
@@ -46,21 +46,26 @@ public:
             for (int fd=2; fd<256; ++fd) close(fd);
             rlimit mem{96*1024*1024,96*1024*1024}, cpu{60,60}, none{0,0};
             if (setrlimit(RLIMIT_AS,&mem) || setrlimit(RLIMIT_CPU,&cpu) ||
-                setrlimit(RLIMIT_CORE,&none) || prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0) ||
-                setgid(65534) || setuid(65534) || setrlimit(RLIMIT_NPROC,&none)) _exit(126);
+                setrlimit(RLIMIT_CORE,&none) || prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0)) _exit(126);
+#ifdef RSI_NATIVE
+            if (geteuid() == 0 || setrlimit(RLIMIT_NPROC,&none)) _exit(126);
+            execl("./controller","controller",static_cast<char*>(nullptr));
+#else
+            if (setgid(65534) || setuid(65534) || setrlimit(RLIMIT_NPROC,&none)) _exit(126);
             execl("/lib/ld-linux-x86-64.so.2","ld-linux","/controller",nullptr);
+#endif
             _exit(127);
         }
         close(a[0]); close(b[1]);
         input=a[1]; output=b[0];
         signal(SIGPIPE,SIG_IGN);
 #else
-        throw std::runtime_error("whole policy requires the isolated guest");
+        throw std::runtime_error("whole policy requires RSI_NATIVE or RSI_GUEST");
 #endif
     }
 
     ~Client() {
-#ifdef RSI_GUEST
+#if defined(RSI_GUEST) || defined(RSI_NATIVE)
         close(input); close(output);
         kill(pid,SIGKILL);
         waitpid(pid,nullptr,0);
@@ -69,7 +74,7 @@ public:
 
     std::vector<int> route(lb::State& state, std::vector<lb::Demand>& flows) {
         std::vector<int> routes(flows.size(),-1);
-#ifdef RSI_GUEST
+#if defined(RSI_GUEST) || defined(RSI_NATIVE)
         unsigned n=flows.size();
         exchange(&state,sizeof(state),true);
         exchange(&n,sizeof(n),true);
@@ -83,7 +88,7 @@ public:
 
     Decision decide(Snapshot& s) {
         Decision d;
-#ifdef RSI_GUEST
+#if defined(RSI_GUEST) || defined(RSI_NATIVE)
         Header h{s.now,s.capacity,s.packetBits,unsigned(s.ports.size()),unsigned(s.flows.size())};
         exchange(&h,sizeof(h),true);
         exchange(s.ports.data(),s.ports.size()*sizeof(Port),true);

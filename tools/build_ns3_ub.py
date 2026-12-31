@@ -192,8 +192,12 @@ def install_cc_plugin_hook(home: Path):
         text = text.replace(signature, signature + plugin_block, 1)
         cc.write_text(text, encoding="utf8")
     hdr = header.read_text(encoding="utf8")
-    if "\n  private:\n" in hdr:
-        header.write_text(hdr.replace("\n  private:\n", "\n  protected:\n"), encoding="utf8")
+    # The host and switch classes in ns-3-UB use different indentation.
+    exposed = hdr.replace("\n  private:\n", "\n  protected:\n").replace(
+        "\nprivate:\n", "\nprotected:\n"
+    )
+    if exposed != hdr:
+        header.write_text(exposed, encoding="utf8")
 
 
 def configure_and_build(home: Path, jobs: int, env, cmake: Path, *, reconfigure=False):

@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from network_rsi import native
 from network_rsi.core import InvalidCandidate
 from network_rsi.core.paths import ROOT
 
@@ -42,6 +43,14 @@ def check_source(source):
 
 def compile_plugin(source):
     check_source(source)
+    if native.ENABLED:
+        if any(not (native.INCLUDE / header).is_file() for header in UB_HEADERS):
+            raise RuntimeError("Missing ns-3-UB headers. Run bash tools/setup_linux.sh first.")
+        return native.compile_source(source, "plugin", InvalidCandidate, [
+            "-std=c++20", "-DNS3_BUILD_PROFILE_RELEASE", "-DNDEBUG", "-D__LINUX__",
+            "-fPIC", "-shared", "-I", str(native.INCLUDE), "-Wl,-z,defs",
+            *(str(native.library(name)) for name in ("unified-bus", "network", "core")),
+        ])
     if not BUILD_INFO.is_file():
         raise RuntimeError("ns3_ub is not built; run tools/build_ns3_ub.py first")
     info = json.loads(BUILD_INFO.read_text(encoding="utf8"))

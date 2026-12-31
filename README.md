@@ -1,5 +1,36 @@
 # RSI-Network　网络算法实验与进化
 
+## Linux 原生部署（openEuler aarch64）
+
+同一套 `run.py`、实验 YAML 和评分逻辑支持两种宿主。Linux aarch64 和 x86_64 直接运行本机编译的 ns-3-UB。Windows x64 继续使用 `run.cmd`、Zig 和 QEMU，构建说明见下文「在其他环境重建」。
+
+在 openEuler 上用普通用户执行以下命令。仅安装系统包需要 sudo。
+
+```bash
+sudo dnf install -y git gcc gcc-c++ cmake make curl tar gzip
+git clone -b fix/framework-guest-error-handling --single-branch https://github.com/mengxingkongzhouhan/RSI-Network.git
+cd RSI-Network
+JOBS=4 bash tools/setup_linux.sh
+```
+
+首次安装需联网。脚本创建 `.venv`，通过 pip 安装依赖，从 [GitCode](https://gitcode.com/open-usim/ns-3-ub) 获取固定提交 `b8a004745bae2995c8c6b927bf618e5547560419`，在 `.local/native/` 内编译两个仿真程序并检查 ELF 架构。随后执行拓扑探测和两个 DCQCN 用例。成功时应看到 `1920/1920` 和 `NATIVE_SMOKE_OK`。这些步骤不会调用付费模型。
+
+- 需要支持 C++20 的 GCC 10.1 及以上版本，建议 GCC 12 和 CMake 3.20 及以上版本。内存不足可改用 `JOBS=1` 重跑。
+- 使用 Python 3.11–3.13。首次安装可设置 `PYTHON=/path/to/python3.11`。aarch64 上若没有合适的解释器，脚本从 GitHub 下载 [python-build-standalone](https://github.com/astral-sh/python-build-standalone) 的 CPython 3.11，核对 SHA-256 后解压到项目内，不替换系统 Python。
+- 如服务器无法直接访问 GitCode，可在首次安装前将 `NS3_UB_REPOSITORY` 设为含上述提交的 Git 镜像地址或本地仓库绝对路径。安装脚本只修改项目内的专用副本。
+- 后续只需激活虚拟环境。修改仿真器 C++ 或协议头文件后运行 `python tools/build_native.py --jobs 4` 重新构建。更换候选算法无需重建仿真器。
+
+```bash
+source .venv/bin/activate
+python run.py --experiment experiments/ub_dcqcn_run.yaml
+python run.py --experiment experiments/balance.yaml
+python run.py --moe
+# 可选，运行含仿真和离线进化引擎的测试
+TEST_NS3=1 TEST_ADRS=1 python -m unittest discover -s tests -v
+```
+
+结果保存在 `runs/`。**原生模式只适合可信源码。** DCQCN 插件会加载进本机 ns-3 进程，MoE 和选路控制器在同一账户的子进程中运行。候选代码有该用户的文件和网络访问权限。使用专用普通账户，在自动运行模型生成的 C++ 前自行配置隔离措施。
+
 ## 模块化实验入口
 
 进化初始源码统一放在 [network_rsi/algorithms/](network_rsi/algorithms/)。默认命令使用内置种子，指定 YAML 时由 `algorithm.initial` 选择起点。
@@ -17,7 +48,7 @@
 
 [完整负载均衡实测报告](output/lb-full/index.html) · [逐场景与逐轮数据](output/lb-full/summary.json) · [第 10 轮入选策略](experiments/reference/balance_full.cpp)
 
-默认 `.\run.cmd` 在 EP128 上离线进化完整 C++ 负载均衡程序，使用三个本地候选做端到端检查。加 `--live --iterations 10` 会调用真实 DeepSeek API。完整拥塞控制用 `--moe-evolve`。旧双路径公式实验改用 `--two-path`。所有仿真与评估均通过 `ns3_ub` 客体运行。
+默认 `.\run.cmd` 在 EP128 上离线进化完整 C++ 负载均衡程序，使用三个本地候选做端到端检查。加 `--live --iterations 10` 会调用真实 DeepSeek API。完整拥塞控制用 `--moe-evolve`。旧双路径公式实验改用 `--two-path`。两个宿主共用 `ns3_ub` 实验配置。
 
 在项目根目录运行以下命令。配置引用项目内的历史冠军源码，可脱离原来的 `runs/` 目录重现对比。Windows 使用现有的 `run.cmd`，其他环境使用 `python run.py`。读取 YAML 需要 PyYAML。
 
@@ -133,7 +164,7 @@ scenario:
 - `s.flows` 提供所有活跃 QP 的稳定 ID、源宿、两跳端口、组、就绪时刻、未发送和未确认包数、当前速率等。组编号仍按批次和通信阶段合成，专家就绪状态取自仿真器。策略可以忽略组编号。
 - `d.grants[i].rate` 对未发完的 QP 至少为 1 bit/s，已发完的填 0，且不得超过单流上限或任何一跳的物理总容量。首包额度 `firstCredit` 取 0 到 1，1 表示获得第一次授权即可入队，真实物理端口仍按 400 Gb/s 串行发送。
 - `d.refresh` 设定 ACK 刷新最短间隔（0.2 到 100 μs），新需求也会触发重算。`d.combineDelayNs` 设定后续回传合并等待上限（0 到 5000 ns）。拓扑、路径、流量、物理排队、ACK、计算依赖及评价器固定。
-- 当前整程序模式使用宿主上的 Zig 交叉编译和无网络、无持久盘的 x86_64 Linux QEMU 客体。所有仿真入口统一经由 `ns3_ub` 客体，宿主原生 ns-3 回退路径已移除；当前宿主构建脚本仅支持 Windows x64，Linux 宿主适配尚待完成。候选可执行文件只在客体内的独立低权限进程运行，使用限时、限内存和二进制管道。宿主负责源码检查与编译，不能将此视为对恶意编译输入的完整沙箱。
+- Windows 上整程序模式使用 Zig 交叉编译，控制器在 QEMU 来宾系统的低权限进程中运行。Linux 通过本机 g++ 编译并直接启动控制器。两者都使用二进制管道、时间和内存限制。源码检查与编译不构成安全沙箱。
 
 ### 评分与复测
 
@@ -194,7 +225,8 @@ network_rsi/
   core/                         类型化配置、插件目录、执行器、归档与核心生命周期
   algorithms/                   算法解析、种子、源码检查与 C++ 编译
   scenarios/                    双路径、MoE、Incast、拓扑和场景文件
-  executors/                    ns3_ub 共享适配器、真实网络接口与 QEMU 运行环境
+  executors/                    ns3_ub 共享适配器、真实网络接口与 Windows 来宾执行器
+  native.py                     Linux 本机编译与进程管理
   builders.py                   源码 Program → Artifact 的编译/转换
   evaluation/                   评分函数和历史观测重评
   evolution/                    ADRS 搜索、模型配置、回调和历史反馈
@@ -254,7 +286,7 @@ runs/                           运行记录，Git 忽略
 
 仓库已内置 [ADRS 版 OpenEvolve](openevolve/README.md)，推荐 Python 3.12。只需安装 [requirements.txt](requirements.txt) 中的运行依赖，无需单独安装进化引擎。Windows 启动器优先使用项目自己的 `.venv`，找不到时使用 PATH 中的 Python。
 
-**Windows x64** 使用独立 Linux 来宾系统。已在当前机器配置好 .local/guest/，无需 WSL、管理员权限或系统配置变更。每批次由 QEMU 以软件模拟方式启动一次，无网卡、共享文件夹或持久磁盘。Linux 客户机只接收校验过的数字列表。当前唯一的内置仿真后端是从 ns-3-UB / ns-3.44 源码交叉构建的 `ns3_ub`；旧的 ns-3.37 和 Alibaba QP 后端已移除。真实网络通过 `kind: real_network` 接口接入。
+**Windows x64** 使用独立 Linux 来宾系统。已在当前机器配置好 .local/guest/，无需 WSL、管理员权限或系统配置变更。每批次由 QEMU 以软件模拟方式启动一次，无网卡、共享文件夹或持久磁盘。当前唯一的内置仿真后端是从 ns-3-UB / ns-3.44 源码交叉构建的 `ns3_ub`；旧的 ns-3.37 和 Alibaba QP 后端已移除。真实网络通过 `kind: real_network` 接口接入。
 
 修改 C++ 后，或在另一台 Windows 机器首次安装时，用 Python 3.12、7-Zip 与系统 tar 运行以下命令：
 
@@ -280,7 +312,7 @@ python -m venv .venv
 
 ### ns-3-UB DCQCN 算法替换
 
-`ub.dcqcn.v1` 任务把候选源码编译为 Linux 共享库，在 guest 内由 ns-3-UB 的 `RSI_UB_CC_PLUGIN` 入口加载。候选继承 `ns3::UbHostDcqcn` / `ns3::UbSwitchDcqcn`，可重写 DCQCN 的发送端、接收端和交换机 hook；种子是原版 DCQCN 的空子类封装，见 [ub_dcqcn_seed.cc](network_rsi/algorithms/ub_dcqcn_seed.cc)。快速验证：
+`ub.dcqcn.v1` 任务把候选源码编译为 Linux 共享库，由 ns-3-UB 的 `RSI_UB_CC_PLUGIN` 入口加载。候选继承 `ns3::UbHostDcqcn` / `ns3::UbSwitchDcqcn`，可重写 DCQCN 的发送端、接收端和交换机 hook；种子是原版 DCQCN 的空子类封装，见 [ub_dcqcn_seed.cc](network_rsi/algorithms/ub_dcqcn_seed.cc)。快速验证：
 
 ```powershell
 # 旧版两种子快速复现
@@ -306,5 +338,3 @@ python -m venv .venv
 插件工厂签名为 `extern "C" ns3::UbCongestionControl* rsi_create_cc(int nodeType)`。参数为节点类型，返回指针携带一个由加载器接管的引用。
 
 UB 场景筛选沿用原始 JSON 所在目录解析 `dir`。复评 UB 归档时，程序会根据每个任务的起止时间重新计算平均时延，核对任务 ID、数量和汇总值。缺少任务明细或数据不一致的归档会被拒绝。
-
-**Linux 宿主**：当前分支的宿主构建与执行仅实现于 Windows x64 + x86_64 Linux QEMU 客体；`tools/build_linux.sh`、`NS3_BINARY`、原生 `.local/network-rsi` 回退及旧 `base.cpio` 构建路径均已移除。Linux 上不能再绕过 `ns3_ub` 客体直接跑仿真。纯 Python 单元测试和 `--rescore` 不依赖仿真，可以在 Linux 运行；完整自动迭代需要先完成宿主层 Linux 适配（QEMU/Zig 宿主二进制、路径与包装脚本）。

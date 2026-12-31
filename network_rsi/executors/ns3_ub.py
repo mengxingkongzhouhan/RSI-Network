@@ -1,12 +1,8 @@
-"""NS-3.44 / ns-3-UB backend.
-
-The fork's compatible simulation libraries are built and packaged in a separate
-guest image.  The adapter reuses the existing ns-3 task adapters while selecting
-that image for the duration of each run.
-"""
+"""Linux uses native processes. Windows selects the dedicated ns-3-UB image."""
 
 from functools import partial
 
+from network_rsi import native
 from network_rsi.core.experiment import Environment
 from network_rsi.executors import ns3
 from network_rsi.executors.guest import DEFAULT_IMAGE, DEFAULT_MEMORY, use_guest
@@ -16,7 +12,7 @@ GUEST_MEMORY = DEFAULT_MEMORY
 
 
 def _check(adapter):
-    if not GUEST_IMAGE.is_file():
+    if not native.ENABLED and not GUEST_IMAGE.is_file():
         raise RuntimeError(
             "ns3_ub guest image is missing; run tools/build_ns3_ub.py first"
         )
@@ -25,6 +21,8 @@ def _check(adapter):
 
 def _wrap(adapter):
     def run(*args, **kwargs):
+        if native.ENABLED:
+            return adapter.run(*args, **kwargs)
         with use_guest(GUEST_IMAGE, memory=GUEST_MEMORY):
             return adapter.run(*args, **kwargs)
 

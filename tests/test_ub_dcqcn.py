@@ -48,6 +48,7 @@ class UbDcqcnTests(unittest.TestCase):
                 with self.assertRaises(type(error)):
                     builders.ub_dcqcn_plugin(program)
 
+    @patch("network_rsi.native.ENABLED", False)
     def test_missing_ub_build_is_an_environment_failure(self):
         folder = Path(self.enterContext(TemporaryDirectory()))
         info = folder / "build.json"
@@ -59,6 +60,7 @@ class UbDcqcnTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 ub_cc.compile_plugin(source)
 
+    @patch("network_rsi.native.ENABLED", False)
     def test_compiler_crash_is_distinct_from_source_error(self):
         folder = Path(self.enterContext(TemporaryDirectory()))
         info = folder / "build.json"
@@ -80,6 +82,7 @@ class UbDcqcnTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "headers"):
             ub_cc.compile_plugin(source)
 
+    @patch("network_rsi.native.ENABLED", False)
     def test_guest_signal_exit_is_an_environment_failure_not_a_candidate_rejection(self):
         from network_rsi.executors import ub as ub_exec
 
@@ -94,6 +97,7 @@ class UbDcqcnTests(unittest.TestCase):
         self.assertNotIsInstance(raised.exception, InvalidCandidate)
         self.assertIn("signal", str(raised.exception).lower())
 
+    @patch("network_rsi.native.ENABLED", False)
     def test_guest_ordinary_failure_is_still_a_candidate_error(self):
         from network_rsi.executors import ub as ub_exec
 

@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from network_rsi import algorithms, executors, scenarios
+from network_rsi import executors, scenarios
 from network_rsi.algorithms import structure
 from network_rsi.algorithms import whole_policy as cc
 from network_rsi.core import Experiment, Objective, registry
@@ -17,7 +17,6 @@ from network_rsi.evolution import feedback
 from network_rsi.evolution.adrs_callback import development
 from network_rsi.evolution.search import configure
 from network_rsi.core.specs import get_task
-from network_rsi.executors.simulator import engine, VM
 from network_rsi.scenarios import moe
 
 
@@ -111,6 +110,7 @@ class WholePolicyTests(unittest.TestCase):
             self.assertEqual(run.call_count,2)
             self.assertFalse(set(run.call_args.args[0]).intersection(scenarios.cases(self.root,"validation")))
 
+    @patch("network_rsi.native.ENABLED", False)
     def test_compiler_crash_is_distinct_from_source_error(self):
         self.enterContext(patch.object(cc, "check_environment"))
         self.enterContext(patch.object(cc, "BUILD", self.root))
@@ -125,7 +125,7 @@ class WholePolicyTests(unittest.TestCase):
                 with self.assertRaises(error):
                     cc.compile_policy(cc.seed())
 
-    @unittest.skipUnless(os.getenv("TEST_NS3")=="1" and engine()==VM,"requires isolated ns-3")
+    @unittest.skipUnless(os.getenv("TEST_NS3")=="1","requires ns-3")
     def test_seed_replay_and_invalid_controller(self):
         spec=json.loads(moe.DEFAULT.read_text())
         case=spec.pop("cases")[0]

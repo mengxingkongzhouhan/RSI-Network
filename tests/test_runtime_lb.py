@@ -13,7 +13,6 @@ from network_rsi.core import InvalidCandidate, read
 from network_rsi.core.paths import ALGORITHM_DIR
 from network_rsi.core.specs import get_task, load_preset
 from network_rsi.executors import runtime_lb
-from network_rsi.executors.simulator import engine, VM
 from network_rsi.scenarios import moe
 
 
@@ -55,7 +54,7 @@ class RuntimeRoutingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 runtime_lb.decode(rows, {"routes": invalid, "route_calls": 2})
 
-    @unittest.skipUnless(os.getenv("TEST_NS3") == "1" and engine() == VM, "requires isolated ns-3")
+    @unittest.skipUnless(os.getenv("TEST_NS3") == "1", "requires ns-3")
     def test_runtime_state_and_illegal_route(self):
         spec = read(moe.DEFAULT)
         first = spec.pop("cases")[0]
@@ -89,7 +88,7 @@ struct Policy {
                 source.replace(" : s.batch;", " : 8;"), [path], self.root / "bad"
             )
 
-    @unittest.skipUnless(os.getenv("TEST_NS3") == "1" and engine() == VM, "requires isolated ns-3")
+    @unittest.skipUnless(os.getenv("TEST_NS3") == "1", "requires ns-3")
     def test_weight_and_runtime_replay_match(self):
         spec = read(moe.DEFAULT)
         c = spec.pop("cases")[0]

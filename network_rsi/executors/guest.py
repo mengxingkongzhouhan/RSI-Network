@@ -2,12 +2,11 @@
 from contextlib import contextmanager
 import json
 import os
-import re
 import subprocess
 import tempfile
 from pathlib import Path
 
-from network_rsi.executors.simulator import VM
+from network_rsi.executors.simulator import VM, validate_batch
 
 
 DEFAULT_IMAGE = VM / "ns3ub.cpio"
@@ -48,22 +47,11 @@ def cpio(entries):
 
 
 def run_guest(batch, *, moe_data=None, controller=None):
-    def valid(line):
-        if line == ["-1"]:  # L0/L1 topology and port probes
-            return True
-        return len(line) == 11 and all(
-            re.fullmatch(r"[0-9.+eE-]{1,32}", x) for x in line)
-
+    validate_batch(batch, moe_data, controller)
     extra = []
     if moe_data is not None:
-        if batch != [["-2"]] or not re.fullmatch(rb"[0-9 \n]+", moe_data):
-            raise ValueError("invalid MoE trace")
         extra.append(("moe.dat", 0o100400, moe_data))
-    elif not all(valid(line) for line in batch):
-        raise ValueError("invalid simulator arguments")
     if controller is not None:
-        if not moe_data or not moe_data.startswith(b"0 0 ") or not controller.startswith(b"\x7fELF"):
-            raise ValueError("expected Linux controller and matching policy trace")
         extra.append(("controller", 0o100555, controller))
     jobs = "".join(" ".join(line)+"\n" for line in batch).encode()
     try:

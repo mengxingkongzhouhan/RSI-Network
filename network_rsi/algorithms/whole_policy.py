@@ -1,10 +1,11 @@
-"""Build a replaceable C++ controller for the disposable Linux guest."""
+"""Build a replaceable C++ controller for native Linux or a disposable guest."""
 
 import os
 import subprocess
 import tempfile
 from pathlib import Path
 
+from network_rsi import native
 from network_rsi.algorithms.cpp_controller import (
     LIMIT,
     NS3,
@@ -19,6 +20,10 @@ ZIG = BUILD / "ziglang/zig.exe"
 
 
 def check_environment():
+    if native.ENABLED:
+        native.require("network-rsi")
+        return
+
     from network_rsi.executors.simulator import VM
 
     if (
@@ -34,6 +39,9 @@ def check_environment():
 def compile_policy(source, *, routing=False, rdma=False):
     check_source(source)
     check_environment()
+    stem = "rdma" if rdma else "lb" if routing else "policy"
+    if native.ENABLED:
+        return native.compile_source(source, stem, Rejected, ["-std=c++17"])
     env = {
         k: v
         for k, v in os.environ.items()
@@ -45,7 +53,6 @@ def compile_policy(source, *, routing=False, rdma=False):
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         work = Path(tmp)
         (work / "candidate.inc").write_text(source, encoding="ascii")
-        stem = "rdma" if rdma else "lb" if routing else "policy"
         for name in (stem + "-api.h", stem + "-worker.cpp"):
             (work / name).write_bytes((NS3 / name).read_bytes())
         inc = BUILD / "sys/usr/include"

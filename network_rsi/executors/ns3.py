@@ -6,7 +6,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from statistics import fmean
 
-from network_rsi import algorithms
+from network_rsi import algorithms, native
 from network_rsi.algorithms import whole_policy as cc
 from network_rsi.core import Environment, InvalidCandidate
 from network_rsi.executors import simulator
@@ -15,6 +15,10 @@ from network_rsi.scenarios import moe
 
 
 def check_ns3():
+    if native.ENABLED:
+        native.require("network-rsi")
+        return
+
     from network_rsi.executors.guest import DEFAULT_IMAGE
 
     if not DEFAULT_IMAGE.is_file():
@@ -43,10 +47,8 @@ def simulate(path, policy, output):
         def backend(data):
             return policy.replay(data, seed)
     elif isinstance(policy, bytes):
-        from network_rsi.executors.guest import run_guest
-
         def backend(data):
-            return run_guest([["-2"]], moe_data=b"0 0 " + data, controller=policy)[0]
+            return simulator.replay_moe(b"0 0 " + data, controller=policy)
     elif policy is None:
         def backend(data):
             try:
@@ -84,7 +86,7 @@ def simulate(path, policy, output):
 
 
 def measure(paths, policy, output):
-    # Independent guests. No concurrent candidate evaluation or shared simulation state.
+    # Independent processes. No concurrent candidate evaluation or shared simulation state.
     with ThreadPoolExecutor(max_workers=4) as pool:
         return list(pool.map(lambda path: simulate(path, policy, output), paths))
 

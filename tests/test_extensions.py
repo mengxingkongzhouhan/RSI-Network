@@ -121,6 +121,7 @@ class ExtensionTests(unittest.TestCase):
             [("deploy", "canary", "winner"), ("rollback", "canary"), ("teardown", "canary")],
         )
 
+    @patch("network_rsi.native.ENABLED", False)
     def test_standalone_topology_uses_ub_guest(self):
         from network_rsi.scenarios import topology
 
@@ -137,6 +138,7 @@ class ExtensionTests(unittest.TestCase):
              self.assertRaisesRegex(RuntimeError, "boot intercepted"):
             topology.export(self.root)
 
+    @patch("network_rsi.native.ENABLED", False)
     def test_native_simulator_override_is_ignored(self):
         from network_rsi.executors import simulator
 
@@ -144,6 +146,7 @@ class ExtensionTests(unittest.TestCase):
         with patch.dict(os.environ, {"NS3_BINARY": str(native)}):
             self.assertEqual(simulator.engine(), simulator.VM)
 
+    @patch("network_rsi.native.ENABLED", False)
     def test_simulator_batch_always_runs_through_guest(self):
         from network_rsi.executors import guest, simulator
 
@@ -162,6 +165,7 @@ class ExtensionTests(unittest.TestCase):
             self.assertEqual(guest._ACTIVE_MEMORY, 512)
         self.assertEqual((guest._ACTIVE_IMAGE, guest._ACTIVE_MEMORY), previous)
 
+    @patch("network_rsi.native.ENABLED", False)
     def test_controller_check_requires_ub_image(self):
         from network_rsi.algorithms import whole_policy
 

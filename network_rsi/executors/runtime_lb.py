@@ -11,7 +11,7 @@ class Router:
     binary: bytes
 
     def replay(self, data, seed):
-        from network_rsi.executors.guest import run_guest
+        from network_rsi.executors.simulator import replay_moe
 
         # Match the old trace's random stream exactly, independent of all decisions.
         rng = random.Random(seed ^ 0xBA1A)
@@ -26,7 +26,7 @@ class Router:
                 if src // GROUP != dst // GROUP:
                     noise.append(f"{rng.randrange(1, L1)} {int(rng.random() * (1 << 53))}\n")
         payload = b"0 0 0 " + data + "".join(noise).encode()
-        return run_guest([["-2"]], moe_data=payload, controller=self.binary)[0]
+        return replay_moe(payload, controller=self.binary)
 
 
 def decode(flows, result):

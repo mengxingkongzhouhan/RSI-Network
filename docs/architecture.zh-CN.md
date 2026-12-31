@@ -158,7 +158,7 @@ evolution:
 3. **换评价规则**。在 `OBJECTIVES` 中注册规则并声明所需观测格式。批次时延默认对每个场景取算术平均，再计算基线与候选之比的几何平均。`max_batch_latency` 则对每个场景取最大值，支持运行、对比和离线重评。单跑时相对分母为自身，绝对时延见归档的 `elapsed_ns`。双路径指标直接从包计数计算。
 4. **换进化器**。实现 `SearchEngine` 协议并在 `ENGINES` 注册，返回入选源码及开发观测。搜索器只消费 Runner 返回的 `TrialResult`，不拥有执行、归档或评分。任务由 [core/specs.py](../network_rsi/core/specs.py) 读取 `tasks/*.yaml`，提示词、离线候选、长度和 token 上限等写在各任务配置及其 `tasks/prompts/*.txt` 模板中。新增 parser、场景或执行后端时按各自插件接口注册。
 
-每次运行的 `settings.json` 保存配置，`manifest.json` 保存输入哈希与分组，`observations.json` 保存原始观测、算法源码哈希和执行计时，`scores.json` 保存评分。进化模式另有 `trials/`、`search.json`、`frozen.cpp` 或 `frozen.py`。选优只用开发集，冻结后才测验证集。内置的无调速回放遇到 Linux 客体段错误时，保存 guest_failure.txt 并用相同输入重新启动一次，重试不涉及生成的控制器或模型调用。旧实验目录未改写，`--rescore` 读取新归档格式。
+每次运行的 `settings.json` 保存配置，`manifest.json` 保存输入哈希与分组，`observations.json` 保存原始观测、算法源码哈希和执行计时，`scores.json` 保存评分。进化模式另有 `trials/`、`search.json`、`frozen.cpp` 或 `frozen.py`。选优只用开发集，冻结后才测验证集。仿真异常退出时停止该次评估，不自动重试。Windows 上无调速回放遇到来宾段错误时另存 `guest_failure.txt`。旧实验目录未改写，`--rescore` 读取新归档格式。
 
 ### 多阶段发布与回滚
 
@@ -196,7 +196,7 @@ struct Policy {
 4. **评估**复用 batch_latency。原始随机路径为归一化基线，校验负载、包数、ACK 和专家时序，使用同一批次流量。验证集只在程序冻结后执行。离线重评支持 max_batch_latency。
 5. **进化**调用 OpenEvolve 原生采样、提示模板、候选组装、岛屿迁移、检查点和最优程序选择。默认重写整份文件。设置 `evolution.diff_based_evolution: true` 可在完整 C++ 策略上使用原生 SEARCH/REPLACE。评分回调只处理开发集。适配器核对选中程序和已评估源码，结构重复、越界路径及编译错误记录为拒绝，基础设施故障单独报错。
 
-修改协议后须重新构建包含新协议的 `ns3_ub` 来宾镜像。协议为可替换选路策略，负载均衡回放不启用发送端调速，当前不联合进化速率控制和路由。旧的宿主原生 Linux 仿真程序入口已移除，所有仿真统一经由 `ns3_ub` 客体。
+修改协议后，Linux 运行 `python tools/build_native.py`，Windows 运行 `tools/build_ns3_ub.py` 重建来宾镜像。协议为可替换选路策略，负载均衡回放不启用发送端调速，当前不联合进化速率控制和路由。同一 `ns3_ub` 配置在 Linux 通过 `network_rsi/native.py` 启动本机仿真程序，在 Windows 通过 `network_rsi/executors/guest.py` 启动 QEMU。两者共用输入校验与评分逻辑，缺少对应构建产物时直接报错。
 
 ## EP128 负载均衡
 

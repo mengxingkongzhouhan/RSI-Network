@@ -1,11 +1,14 @@
-"""Run ns-3-UB cases in the isolated guest with a candidate congestion-control plugin."""
+"""Run ns-3-UB cases on Linux or in the Windows-hosted guest with a candidate congestion-control plugin."""
 
 import csv
 import json
 import re
+import shutil
+import tempfile
 import time
 from pathlib import Path
 
+from network_rsi import native
 from network_rsi.core import Environment, InvalidCandidate
 from network_rsi.executors.guest import VM, boot_text, cpio
 
@@ -24,17 +27,54 @@ echo "RSI_UB_DONE"
 """
 
 
-def check_ub_guest():
+def check_ub():
+    if native.ENABLED:
+        native.require("ub-quick-example")
+        return
     if not GUEST_IMAGE.is_file():
         raise RuntimeError("ns3_ub UB guest image is missing; run tools/build_ns3_ub.py first")
 
 
-def _task_count(case_path: Path) -> int:
-    with (case_path / "traffic.csv").open(encoding="utf-8-sig", newline="") as stream:
-        return sum(1 for _ in csv.DictReader(stream))
+def _native_times(case, artifact):
+    # The UB runner replaces runlog in its case directory. Work on a private
+    # copy to keep archived inputs immutable and concurrent runs independent.
+    with tempfile.TemporaryDirectory(dir=native.WORK) as td:
+        folder = Path(td) / "case"
+        folder.mkdir()
+        for path in Path(case["path"]).iterdir():
+            if path.is_file():
+                shutil.copyfile(path, folder / path.name)
+        plugin = None
+        if artifact is not None:
+            plugin = Path(td) / "policy.so"
+            plugin.write_bytes(artifact)
+        args = [
+            f"--case-path={folder}",
+            f"--stop-ms={int(case.get('stop_ms', 5))}",
+            f"--rng-run={int(case['seed'])}",
+        ]
+        started = time.monotonic()
+        native.execute("ub-quick-example", args, folder, plugin=plugin, rejected=InvalidCandidate)
+        elapsed = time.monotonic() - started
+        logs = sorted((folder / "runlog").glob("TaskTrace_node_*.csv"))
+        if not logs:
+            raise RuntimeError("No UB task trace generated. Check UB_TASK_TRACE_ENABLE.")
+        starts, ends = {}, {}
+        for log in logs:
+            with log.open(encoding="utf-8-sig", newline="") as stream:
+                for row in csv.DictReader(stream):
+                    event = row["event"]
+                    if event not in ("WQE Starts", "WQE Completes"):
+                        continue
+                    tid, stamp = int(row["task_id"]), int(row["time_ps"])
+                    if event == "WQE Starts":
+                        starts.setdefault(tid, stamp)
+                    else:
+                        ends[tid] = max(ends.get(tid, stamp), stamp)
+        return [(i, t, ends[i]) for i, t in starts.items() if i in ends], elapsed
 
 
-def _run_case(case, artifact: bytes | None) -> tuple[dict, float]:
+def _guest_times(case, artifact):
     case_path = Path(case["path"])
     entries = [("case", 0o040755, b"")]
     for path in sorted(case_path.iterdir()):
@@ -66,24 +106,28 @@ def _run_case(case, artifact: bytes | None) -> tuple[dict, float]:
                 f"UB guest terminated by signal {exit_code - 128}: " + detail
             )
         raise InvalidCandidate("UB simulation failed: " + detail)
-    tasks = []
+    times = []
     for line in output.splitlines():
         if line.startswith("RSI_TASK "):
             _, task_id, start_ps, finish_ps = line.split()
-            start_ps, finish_ps = int(start_ps), int(finish_ps)
-            tasks.append(
-                dict(
-                    task_id=int(task_id),
-                    start_ps=start_ps,
-                    finish_ps=finish_ps,
-                    fct_ns=(finish_ps - start_ps) / 1000.0,
-                )
-            )
-    expected = _task_count(case_path)
-    if len(tasks) != expected:
+            times.append((int(task_id), int(start_ps), int(finish_ps)))
+    return times, elapsed
+
+
+def _run_case(case, artifact: bytes | None) -> tuple[dict, float]:
+    runner = _native_times if native.ENABLED else _guest_times
+    times, elapsed = runner(case, artifact)
+    with (Path(case["path"]) / "traffic.csv").open(encoding="utf-8-sig", newline="") as stream:
+        ids = [int(row["taskId"]) for row in csv.DictReader(stream)]
+    expected = len(ids)
+    if sorted(i for i, _, _ in times) != sorted(ids):
         raise InvalidCandidate(
-            f"UB case {case['name']} completed {len(tasks)}/{expected} tasks: {output[-1200:]}"
+            f"UB case {case['name']} completed {len(times)}/{expected} tasks or mismatched IDs"
         )
+    tasks = [
+        dict(task_id=i, start_ps=start, finish_ps=end, fct_ns=(end - start) / 1000.0)
+        for i, start, end in times
+    ]
     fcts = [task["fct_ns"] for task in tasks]
     if not fcts or min(fcts) < 0:
         raise InvalidCandidate(f"invalid task completion times in {case['name']}")
@@ -114,7 +158,7 @@ def run_ub_plugin(artifact, cases, output):
 
 
 DCQCN = Environment(
-    frozenset({"ub.dcqcn.v1"}), "ub_case", "ub_tasks", check_ub_guest, run_ub_plugin
+    frozenset({"ub.dcqcn.v1"}), "ub_case", "ub_tasks", check_ub, run_ub_plugin
 )
 
 __all__ = ["DCQCN", "GUEST_IMAGE", "run_ub_plugin"]
