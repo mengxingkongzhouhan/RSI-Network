@@ -37,12 +37,30 @@ class NetworkTests(unittest.TestCase):
         self.network = self.config["network"]
 
     def prepare(self, name="snapshot"):
-        spec = parse_experiment(self.config, self.root)
+        spec = parse_experiment(self.config, EXAMPLE.parent)
         self.assertEqual(experiment_from_dict(experiment_to_dict(spec)), spec)
         folder = self.root / name
         exp = CATALOG.experiment(folder, spec)
         manifest = exp.scenario.prepare(spec.scenario.path, folder)
         return spec, manifest, folder / "inputs/parallel"
+
+    def test_example_references_independent_files_for_both_splits(self):
+        _, _, folder = self.prepare()
+        for options in [self.network, *self.network["cases"]]:
+            for key in ("topology", "traffic"):
+                if key in options:
+                    self.assertIsInstance(options[key], str)
+                    self.assertTrue((EXAMPLE.parent / options[key]).is_file())
+        other = folder.parent / "incast"
+        self.assertEqual(
+            (folder / "topology.csv").read_bytes(),
+            (other / "topology.csv").read_bytes(),
+        )
+        for case, destinations in ((folder, ["2", "3"]), (other, ["2", "2"])):
+            with (case / "traffic.csv").open() as stream:
+                self.assertEqual(
+                    [row["destNode"] for row in csv.DictReader(stream)], destinations
+                )
 
     def test_switch_task_preserves_every_input_and_changes_only_active_policy(self):
         lb, a, folder = self.prepare("lb")
@@ -69,8 +87,8 @@ class NetworkTests(unittest.TestCase):
         self.network["topology"] = str(
             ROOT / "network_rsi/scenarios/ub_cases/dcqcn_incast4"
         )
-        self.network["traffic"] = "flows.csv"
         flow = self.root / "flows.csv"
+        self.network["traffic"] = str(flow)
         flow.write_bytes(
             b"taskId,sourceNode,destNode,dataSize(Byte),opType,priority,delay,phaseId,dependOnPhases\r\n"
             b"5,2,3,12000,URMA_WRITE,7,0ns,0,\r\n"
@@ -89,7 +107,10 @@ class NetworkTests(unittest.TestCase):
             "hosts: 4\nlinks: [[0,4],[1,4],[2,5],[3,5],[4,5],[4,5]]\nbandwidth: 100Gbps\n"
         )
         (self.root / "flows.yaml").write_text("- {src: 1, dst: 2, bytes: 1000}\n")
-        self.network.update(topology="links.yaml", traffic="flows.yaml")
+        self.network.update(
+            topology=str(self.root / "links.yaml"),
+            traffic=str(self.root / "flows.yaml"),
+        )
         _, _, folder = self.prepare()
         self.assertIn("4,2,0,2 3,2 2", (folder / "routing_table.csv").read_text())
         self.assertIn(
@@ -97,10 +118,13 @@ class NetworkTests(unittest.TestCase):
         )
 
     def test_invalid_compositions_fail_before_simulation(self):
-        self.network["traffic"][0]["dst"] = 5
+        self.network["traffic"] = [{"src": 0, "dst": 5, "bytes": 1000}]
         with self.assertRaisesRegex(ValueError, "unreachable"):
             self.prepare("invalid")
-        self.network["topology"]["links"] = [[0, 4], [1, 4], [2, 5], [3, 5]]
+        self.network["topology"] = {
+            "hosts": 4,
+            "links": [[0, 4], [1, 4], [2, 5], [3, 5]],
+        }
         with self.assertRaisesRegex(ValueError, "disconnected"):
             self.prepare("disconnected")
         self.network["cases"][1]["seed"] = 1

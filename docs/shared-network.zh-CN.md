@@ -23,7 +23,7 @@ Windows PowerShell 执行以下命令，将路径替换为本机用于构建的 
 
 ## 一次只换一个变量
 
-以下是可直接保存为 `experiments/my_network.yaml` 的完整配置。四台主机通过两台叶交换机和两台脊交换机互联，两台叶交换机之间有两条等长路径。
+主配置只引用拓扑和流量文件。以下示例可保存为 `experiments/my_network.yaml`。两个用例共用四主机的叶脊拓扑，分别加载并行流量和 Incast 流量。
 
 ```yaml
 mode: compare
@@ -33,23 +33,12 @@ algorithm:
   lb: least_queue
   baseline: {cc: dcqcn, lb: ecmp}
 network:
-  topology:
-    hosts: 4
-    bandwidth: 40Gbps
-    delay: 100ns
-    links:
-      - [0, 4]
-      - [1, 4]
-      - [2, 5]
-      - [3, 5]
-      - [4, 6]
-      - [4, 7]
-      - [5, 6]
-      - [5, 7]
-  traffic:
-    - {src: 0, dst: 2, bytes: 2000000}
-    - {src: 1, dst: 3, bytes: 2000000, start: 5us}
+  topology: topologies/leaf_spine_4.yaml
+  traffic: traffic/parallel.csv
   stop_ms: 20
+  cases:
+    - {name: parallel, split: development, seed: 1}
+    - {name: incast, split: validation, seed: 2, traffic: traffic/incast.csv}
 evaluation:
   metrics: {mean_fct: 0.6, throughput: 0.3, fairness: 0.1}
 ```
@@ -58,14 +47,14 @@ evaluation:
 python run.py --experiment experiments/my_network.yaml
 ```
 
-| 想做的实验 | YAML 修改 | 实际运行 |
+| 想做的实验 | 修改方式 | 实际运行 |
 |---|---|---|
 | 对比负载均衡 | 保持 `task: load_balancing` | 固定 `dcqcn_early`，对比 `least_queue` 与 `ecmp` |
 | 对比拥塞控制 | 只改 `task: congestion_control` | 固定 `least_queue`，对比 `dcqcn_early` 与 `dcqcn` |
 | 只测一组组合 | `mode: run` | 同时加载 `cc` 和 `lb`，查看绝对测量值 |
 | 对比多个候选 | 在 `algorithm` 下加 `candidates: {rr: round_robin}` | 额外测试轮询，适用于负载均衡任务 |
-| 模拟 Incast | 第二条流的 `dst` 改成 2，`start` 改成 `0ns` | 两条流同时发往主机 2 |
-| 修改一条链路 | 将 `[4, 6]` 改为 `[4, 6, 20Gbps, 200ns]` | 仅这条链路覆盖全局带宽和传播时延 |
+| 更换开发集流量 | 将 `network.traffic` 改为另一个 CSV 路径 | 验证集仍使用自己的 `traffic/incast.csv` |
+| 修改一条链路 | 复制拓扑文件，在副本中将 `[4, 6]` 改为 `[4, 6, 20Gbps, 200ns]`，再修改 `network.topology` 指向副本 | 仅这条链路覆盖全局带宽和传播时延 |
 
 `task` 选择参与比较或进化的一侧，另一侧始终固定。两侧可以同时运行自定义算法，每次搜索只改一侧。单个 `baseline` 字符串也可以指定当前任务的基准。所有参与对比的源码不能完全相同。命令行 `--mode` 优先于 YAML。
 
@@ -79,9 +68,17 @@ python run.py --experiment experiments/my_network.yaml
 
 ### 独立替换场景文件
 
-内联拓扑中节点号从 0 开始连续编号，前 `hosts` 个为主机，每台主机接一条链路，其余为交换机。框架按链路顺序分配端口，按跳数生成全部等长最短路径。内联流量按列表顺序生成任务 ID，默认使用 `URMA_WRITE`、优先级 7、启动时间 `0ns`。框架根据流量端点和优先级生成端口 0 的传输通道。增大数据量后应留足 `stop_ms`，未完成的任务会使本次评估失败。
+| 文件 | 内容 |
+|---|---|
+| [topologies/leaf_spine_4.yaml](../experiments/topologies/leaf_spine_4.yaml) | 主机数、默认带宽、时延和链路列表 |
+| [traffic/parallel.csv](../experiments/traffic/parallel.csv) | 开发集的两条并行流，分别发给主机 2 和 3 |
+| [traffic/incast.csv](../experiments/traffic/incast.csv) | 验证集的两条流，间隔 5 微秒发给主机 2 |
 
-拓扑映射和流量列表都能单独保存为 YAML，分别用路径替换 `topology` 和 `traffic`。也可使用已有 UB 目录和独立的 CSV。例如以下片段从四发送端场景读取物理连接，改用两发送端流量。
+拓扑 YAML 的节点号从 0 开始连续编号，前 `hosts` 个为主机，每台主机接一条链路，其余为交换机。框架按链路顺序分配端口，按跳数生成全部等长最短路径。对于已有路由表的大型拓扑，可以直接引用 UB 目录。
+
+流量 CSV 每行一个任务，保留表头，`taskId` 在文件内唯一。`sourceNode` 和 `destNode` 必须对应拓扑里的主机，`dataSize(Byte)` 使用字节，`delay` 带时间单位。框架根据流量端点和优先级生成端口 0 的传输通道。增大数据量后应留足 `stop_ms`。原有的 YAML 流量列表和内联配置仍可读取。
+
+以下片段从四发送端场景读取物理连接，改用另一份流量 CSV。
 
 ```yaml
 network:
@@ -90,7 +87,7 @@ network:
   stop_ms: 50
 ```
 
-目录需要 `node.csv`、`topology.csv` 和 `routing_table.csv`，支持仓库内单接入端口的 UB 格式。默认采用该目录的 `network_attribute.txt`，也可用 `network.attributes` 指向独立参数文件。内联拓扑默认沿用仓库的 UB 参数，按拓扑带宽同步端口和 DCQCN 初始速率。自定义参数文件应自行匹配速率并开启拥塞控制和任务跟踪。单路径场景适合测拥塞控制，只有 `multipath_calls > 0` 才发生过真正的多路径选择。
+目录需要 `node.csv`、`topology.csv` 和 `routing_table.csv`，支持仓库内单接入端口的 UB 格式。默认采用该目录的 `network_attribute.txt`，也可用 `network.attributes` 指向独立参数文件。YAML 拓扑默认沿用仓库的 UB 参数，按拓扑带宽同步端口和 DCQCN 初始速率。自定义参数文件应自行匹配速率并开启拥塞控制和任务跟踪。单路径场景适合测拥塞控制，只有 `multipath_calls > 0` 才发生过真正的多路径选择。
 
 省略 `network.cases` 时，两个集合使用同一场景和种子 1、2，适合快速验证。正式实验建议参照仓库示例指定独立验证流量。每个用例可覆盖整个 `topology`、`traffic`、`attributes` 或 `stop_ms`，其余沿用全局设置。两个集合都要有用例，名称唯一，种子不可跨集合重复。
 

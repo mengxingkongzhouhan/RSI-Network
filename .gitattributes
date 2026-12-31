@@ -8,5 +8,6 @@
 *.cc text eol=lf
 *.json text eol=lf
 *.yaml text eol=lf
+experiments/traffic/*.csv text eol=lf
 network_rsi/scenarios/ub_cases/**/*.csv text eol=lf
 network_rsi/scenarios/ub_cases/**/network_attribute.txt text eol=lf

@@ -2,7 +2,7 @@
 
 import re
 import shutil
-from hashlib import sha256
+from hashlib import file_digest
 from pathlib import Path
 
 from network_rsi.core import SPLITS, Scenario, read, save
@@ -18,13 +18,11 @@ def manifest(folder, ids, files):
             raise ValueError("expected nonempty, unique case/seed pairs")
     if {seed for _, seed in dev} & {seed for _, seed in val}:
         raise ValueError("expected disjoint development and validation seeds")
-    return dict(
-        splits=ids,
-        sha256={
-            p.relative_to(folder).as_posix(): sha256(p.read_bytes()).hexdigest()
-            for p in files
-        },
-    )
+    hashes = {}
+    for path in files:
+        with path.open("rb") as stream:
+            hashes[path.relative_to(folder).as_posix()] = file_digest(stream, "sha256").hexdigest()
+    return dict(splits=ids, sha256=hashes)
 
 
 def prepare_routes(source, folder):

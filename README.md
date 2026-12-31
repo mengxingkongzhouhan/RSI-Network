@@ -43,8 +43,8 @@ python run.py --experiment experiments/network.yaml --mode compare
 |---|---|
 | 对比或进化哪一侧 | `task: load_balancing` 固定拥塞控制，`task: congestion_control` 固定选路 |
 | 算法组合 | `algorithm.cc`、`algorithm.lb` 均支持内置名称和源码路径，`algorithm.baseline` 分别配置基准 |
-| 拓扑 | `network.topology` 支持内联链路、外部 YAML 或 UB 目录 |
-| 流量 | `network.traffic` 支持内联流、外部 YAML 和 UB CSV |
+| 拓扑 | `network.topology` 指向[拓扑 YAML](experiments/topologies/leaf_spine_4.yaml) 或已有 UB 目录 |
+| 流量 | `network.traffic` 指向[默认流量 CSV](experiments/traffic/parallel.csv)，验证用例用自己的 `traffic` 指向 [Incast CSV](experiments/traffic/incast.csv) |
 | 指标 | `evaluation.metrics` 选择平均、最大或 P99 完成时间、吞吐量、公平性和队列采样值，可独立加权 |
 
 完整示例、算法接口、验证集划分、单位和重新评分命令见[共享网络实验指南](docs/shared-network.zh-CN.md)。旧的 DCQCN、EP128 和双路径实验配置继续有效。

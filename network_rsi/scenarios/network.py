@@ -2,6 +2,7 @@
 
 import csv
 import re
+import shutil
 from collections import defaultdict, deque
 from pathlib import Path
 
@@ -27,7 +28,7 @@ def _write(path, header, rows):
 
 def _read(path):
     with path.open(encoding="utf-8-sig", newline="") as stream:
-        return list(csv.DictReader(stream))
+        yield from csv.DictReader(stream)
 
 
 def _ids(value):
@@ -121,7 +122,7 @@ def _topology(base, target, topology, attributes):
             )
         hosts = range(count)
         if any(len(graph[h]) != 1 for h in hosts):
-            raise ValueError("inline topologies require one access link per host")
+            raise ValueError("YAML topologies require one access link per host")
         _write(
             target / "node.csv",
             "nodeId,nodeType,portNum,allocationDelay,forwardDelay",
@@ -154,7 +155,11 @@ def _topology(base, target, topology, attributes):
 
 def _copy_text(source, destination):
     # ns-3's raw text config reader requires LF even on a Windows checkout.
-    destination.write_bytes(source.read_text(encoding="utf-8-sig").encode("utf8"))
+    with (
+        source.open(encoding="utf-8-sig") as src,
+        destination.open("w", encoding="utf8", newline="\n") as dst,
+    ):
+        shutil.copyfileobj(src, dst)
 
 
 def _traffic(base, target, traffic):

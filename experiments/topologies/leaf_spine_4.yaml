@@ -1,0 +1,13 @@
+# Hosts 0-3, leaves 4-5, spines 6-7. Link order determines port IDs.
+hosts: 4
+bandwidth: 40Gbps
+delay: 100ns
+links:
+  - [0, 4]
+  - [1, 4]
+  - [2, 5]
+  - [3, 5]
+  - [4, 6]
+  - [4, 7]
+  - [5, 6]
+  - [5, 7]
