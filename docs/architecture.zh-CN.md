@@ -100,7 +100,7 @@ winner = search.run(initial_algorithm, evaluate_candidate, budget)
 
 ## 4. 配置如何组合
 
-以下是可执行配置。路径相对于 YAML 所在目录。将文件放在 `experiments/` 下，使用 `run.cmd --experiment 文件路径`。默认从离线预置候选中取一份，需显式指定 `--live` 才会请求 DeepSeek。
+以下是可执行配置。路径相对于 YAML 所在目录。将文件放在 `experiments/` 下，使用 `run.cmd --experiment 文件路径`。默认从离线预置候选中取一份，需显式指定 `--live` 才会请求模型服务。模型名、基础地址、密钥环境变量和可选的请求参数来自 [model.yaml](../model.yaml)，本机可用 `.local/model.yaml` 或 `--model-config` 覆盖。
 
 ```yaml
 mode: evolve

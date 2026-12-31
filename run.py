@@ -1,15 +1,12 @@
 """ADRS + ns-3 inner loop. Default is offline; only --live enables billing."""
 
 import argparse
-import getpass
 import json
 import os
 from datetime import datetime
 from pathlib import Path
 
 from network_rsi.core.paths import ROOT, SCENARIO_DIR
-
-LOCAL_MODEL_CONFIG = ROOT / ".local" / "deepseek.yaml"
 
 
 def install_feedback():
@@ -18,33 +15,14 @@ def install_feedback():
     install()
 
 
-def credentials(live):
-    key = os.environ.pop("DEEPSEEK_API_KEY", "") if live else "offline"
-    if not key and LOCAL_MODEL_CONFIG.is_file():
-        import yaml
-
-        models = yaml.safe_load(LOCAL_MODEL_CONFIG.read_text(encoding="utf8"))["llm"]["models"]
-        key = next(
-            (
-                m["api_key"]
-                for m in models
-                if m.get("api_base", "").rstrip("/")
-                in ("https://api.deepseek.com", "https://api.deepseek.com/v1")
-                and str(m.get("api_key", "")).startswith("sk-")
-            ),
-            "",
-        )
-    if not key:
-        key = getpass.getpass("DeepSeek API key (hidden, billable): ").strip()
-    if not key:
-        raise SystemExit("Missing API key")
-    return key
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--live", action="store_true", help="use the official DeepSeek API (billable)"
+        "--live", action="store_true", help="use the configured model API (may incur charges)"
+    )
+    parser.add_argument(
+        "--model-config", type=Path, metavar="YAML",
+        help="live model settings (default: .local/model.yaml or model.yaml)",
     )
     parser.add_argument("--iterations", type=int, default=None)
     parser.add_argument(
@@ -96,6 +74,8 @@ def main():
     )
     parser.add_argument("--objective", help="alternative scorer for --rescore")
     args = parser.parse_args()
+    if args.model_config and not args.live:
+        parser.error("--model-config requires --live")
     if args.mode and not args.experiment or args.objective and not args.rescore:
         parser.error("--mode requires --experiment; --objective requires --rescore")
     if args.experiment or args.rescore:
@@ -132,7 +112,7 @@ def main():
                 config,
                 args.experiment.resolve().parent,
                 live=args.live,
-                key=credentials(args.live),
+                model_config=args.model_config,
             )
             target = folder / "scores.json"
         print(json.dumps(result, indent=2))
@@ -193,7 +173,7 @@ def main():
     folder, _ = ExperimentRunner(CATALOG, ROOT).run(
         parse_experiment(config, base),
         live=args.live,
-        key=credentials(args.live),
+        model_config=args.model_config,
     )
     print(f"Results: {folder / 'scores.json'}")
 

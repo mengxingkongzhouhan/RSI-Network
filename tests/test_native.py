@@ -62,7 +62,7 @@ class NativeTests(unittest.TestCase):
 
         def compile_unit(cmd, *, cwd, env, **kwargs):
             self.assertEqual(cmd[0], "g++")
-            self.assertNotIn("DEEPSEEK_API_KEY", env)
+            self.assertNotIn("RSI_API_KEY", env)
             self.assertNotIn("-target", cmd)
             if "-shared" in cmd:
                 self.assertIn("-fPIC", cmd)
@@ -74,7 +74,7 @@ class NativeTests(unittest.TestCase):
 
         with (
             patch.object(native, "require"),
-            patch.dict(os.environ, DEEPSEEK_API_KEY="test"),
+            patch.dict(os.environ, RSI_API_KEY="test"),
             patch.object(subprocess, "run", side_effect=compile_unit),
         ):
             self.assertEqual(whole_policy.compile_policy(whole_policy.seed()), b"\x7fELFcompiled")

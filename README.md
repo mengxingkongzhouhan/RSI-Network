@@ -48,7 +48,7 @@ TEST_NS3=1 TEST_ADRS=1 python -m unittest discover -s tests -v
 
 [完整负载均衡实测报告](output/lb-full/index.html) · [逐场景与逐轮数据](output/lb-full/summary.json) · [第 10 轮入选策略](experiments/reference/balance_full.cpp)
 
-默认 `.\run.cmd` 在 EP128 上离线进化完整 C++ 负载均衡程序，使用三个本地候选做端到端检查。加 `--live --iterations 10` 会调用真实 DeepSeek API。完整拥塞控制用 `--moe-evolve`。旧双路径公式实验改用 `--two-path`。两个宿主共用 `ns3_ub` 实验配置。
+默认 `.\run.cmd` 在 EP128 上离线进化完整 C++ 负载均衡程序，使用三个本地候选做端到端检查。加 `--live --iterations 10` 会调用[配置的模型服务](#配置模型服务)，可能产生费用。完整拥塞控制用 `--moe-evolve`。旧双路径公式实验改用 `--two-path`。两个宿主共用 `ns3_ub` 实验配置。
 
 在项目根目录运行以下命令。配置引用项目内的历史冠军源码，可脱离原来的 `runs/` 目录重现对比。Windows 使用现有的 `run.cmd`，其他环境使用 `python run.py`。读取 YAML 需要 PyYAML。
 
@@ -65,7 +65,7 @@ TEST_NS3=1 TEST_ADRS=1 python -m unittest discover -s tests -v
 # 旧的 EP128 权重函数模式
 .\run.cmd --experiment experiments/balance_moe_weights.yaml
 
-# 以旧负载均衡策略为起点，真实 DeepSeek API 搜索 10 轮，会产生费用
+# 以旧负载均衡策略为起点，调用配置的模型搜索 10 轮，可能产生费用
 .\run.cmd --experiment experiments/balance_moe.yaml --mode evolve --iterations 10 --live
 
 # 只测试 initial 指定的算法
@@ -144,7 +144,7 @@ scenario:
 .\run.cmd --moe-evolve --live --iterations 10
 ```
 
-第一条离线验证框架，依次使用[双跳等分](ns3/examples/direct.cpp)、[队列历史与动态刷新](ns3/examples/pressure.cpp)、[剩余带宽再分配](ns3/examples/residual.cpp)三份预置程序。第二条会调用 DeepSeek 官方 API 并计费。优先读取进程变量 `DEEPSEEK_API_KEY`，其次读取本项目 `.local/deepseek.yaml` 中指向官方地址的凭据，缺失时在终端隐藏输入。模型收到任务、候选代码、编译或运行错误及开发指标。验证结果留在本机。完整源码的 token 用量可能高于短公式任务。
+第一条离线验证框架，依次使用[双跳等分](ns3/examples/direct.cpp)、[队列历史与动态刷新](ns3/examples/pressure.cpp)、[剩余带宽再分配](ns3/examples/residual.cpp)三份预置程序。第二条会调用[配置的模型服务](#配置模型服务)，可能产生费用。模型收到任务、候选代码、编译或运行错误及开发指标。验证结果留在本机。完整源码的 token 用量可能高于短公式任务。
 
 ### 三岛整程序搜索
 
@@ -152,7 +152,7 @@ scenario:
 .\run.cmd --moe-evolve --three-islands --live --iterations 50
 ```
 
-上面的命令会调用真实 DeepSeek API 并计费。50 轮为三个岛合计的提案预算，初代控制器的评测和迁移副本不占预算。不加 `--three-islands` 仍为单岛。三岛配置使用总种群上限 100、档案上限 40、探索比例 0.3、利用比例 0.6。每个候选仍可重写整个 C++ 控制器。
+上面的命令会调用配置的模型服务，可能产生费用。50 轮为三个岛合计的提案预算，初代控制器的评测和迁移副本不占预算。不加 `--three-islands` 仍为单岛。三岛配置使用总种群上限 100、档案上限 40、探索比例 0.3、利用比例 0.6。每个候选仍可重写整个 C++ 控制器。
 
 沿用 ADRS 的岛屿调度。当三个岛中最大的代数比上次迁移时增加 5，触发一次环形迁移。每个岛按开发分数取前 20%（向下取整，至少一个），跳过已迁入的副本，将其余入选程序复制给左右邻岛。迁移不会重新请求模型。代数计数、入库岛和父程序所属岛可能不同，详见每轮 `checkpoints/checkpoint_N/metadata.json` 和 `programs/*.json`。各岛共享档案，模型也能看到最近 12 条全局开发反馈。
 
@@ -170,7 +170,7 @@ scenario:
 
 从批次释放到最后一次计算或回传完成计时。先求每个场景的平均耗时，再对四个开发场景的“基线耗时 ÷ 候选耗时”取等权几何平均，越高越好。同分保留较早结果。选定后复测基线和胜出策略的验证集表现。得分的倒数减 1 为相对耗时变化。宿主计算开销另行记录，不计入仿真时间。
 
-输出位于 `runs/<时间>-{offline,deepseek}-cc.global.v1/`。查看 `observations.json` 和 `scores.json`；每轮记录在 `trials/`，选中程序为 `frozen.cpp`。原始回复位于 `responses.jsonl`，详细记录见 `sim/`。以下命令在当前默认数据集上本地复测。
+输出位于 `runs/<时间>-{offline,live}-cc.global.v1/`。查看 `observations.json` 和 `scores.json`；每轮记录在 `trials/`，选中程序为 `frozen.cpp`。原始回复位于 `responses.jsonl`，详细记录见 `sim/`。以下命令在当前默认数据集上本地复测。
 
 ```powershell
 $run = Get-ChildItem .\runs -Directory -Filter '*-cc.global.v1' | Where-Object { Test-Path (Join-Path $_.FullName 'frozen.cpp') } | Sort-Object Name -Descending | Select-Object -First 1
@@ -186,7 +186,7 @@ cd RSI-Network
 .\run.cmd --two-path
 ```
 
-默认使用本机回环地址的临时 HTTP 服务，依次提供三个固定公式，分别按容量、剩余容量、分流后剩余容量相等的原则分流。OpenEvolve 和 ns-3 均实际运行。无需 API Key，也不会调用云端。上游 ADRS 的客户端即使接入离线服务也会打印 DeepSeek Debug，以启动时的 offline 标志和 settings.json 的 mode 为准。默认三轮，离线最多三轮。
+默认使用本机回环地址的临时 HTTP 服务，依次提供三个固定公式，分别按容量、剩余容量、分流后剩余容量相等的原则分流。OpenEvolve 和 ns-3 均实际运行。无需 API Key，也不会调用云端。默认三轮，离线最多三轮。
 
 打开最近一次的运行结果：
 
@@ -195,13 +195,41 @@ $run = Get-ChildItem .\runs -Directory -Filter '*-lb.weight.v1' | Sort-Object Na
 Get-Content (Join-Path $run.FullName 'scores.json')
 ```
 
-### 启用 DeepSeek 生成候选（按 API 使用量计费）
+### 配置模型服务
+
+所有进化任务都使用同一套 OpenAI 兼容的 Chat Completions 配置。只有传入 `--live` 时才读取模型配置并请求对应服务。默认离线运行，不需要密钥。
+
+按以下顺序选用第一份配置文件，文件之间不混合字段。
+
+1. `--model-config PATH` 指定的 YAML，路径相对于当前工作目录。
+2. `.local/model.yaml`，供本机覆盖，Git 已忽略该目录。
+3. 仓库根目录的 [model.yaml](model.yaml)，保留原来的模型及其服务参数作为默认值。
+
+例如，服务器上已有免鉴权的本地模型服务时，创建 `.local/model.yaml`。把 `model` 改成该服务实际提供的模型 ID。
+
+```yaml
+model: my-model
+api_base: http://127.0.0.1:8000/v1
+api_key_env: null
+```
+
+`api_base` 是服务基础地址，客户端自动追加 `/chat/completions`。需要鉴权时，将 `api_key_env` 改为存放密钥的环境变量名，例如 `RSI_API_KEY`。省略该字段时默认使用 `RSI_API_KEY`。找不到变量时终端会提示隐藏输入。不要把密钥直接写入 YAML 或 URL。旧版 `.local/deepseek.yaml` 不再自动加载，请将模型设置迁至新文件，并将密钥放进环境变量。
+
+可选字段 `extra_body` 直接传给模型服务，用于配置该服务支持的扩展参数。切换服务时请删除不适用的字段。超时时间和生成长度仍由任务配置决定。
+
+```bash
+# Linux，使用本机或仓库默认配置
+python run.py --two-path --live --iterations 1
+# 单次指定另一份配置
+python run.py --experiment experiments/ub_dcqcn_evolve.yaml --live --model-config .local/lab.yaml --iterations 1
+```
 
 ```powershell
+# Windows，参数相同
 .\run.cmd --two-path --live --iterations 1
 ```
 
-在本机终端隐藏输入 Key，或预先设置进程环境变量 DEEPSEEK_API_KEY。不要写入配置、提交到 Git 或发到聊天中。实际调用会发送提示词、候选程序和开发指标。默认模型 deepseek-flash，API 地址固定为 https://api.deepseek.com。建议先用一轮检查模型输出和费用。有效候选数为零时启动器返回错误，检查 logs 与 trials 中的拒绝原因。完全离线验证不证明账户权限、余额或云端响应正常。
+实际请求会发送提示词、候选程序和开发指标。建议先用一轮检查结果和费用。运行目录的 `config.yaml` 记录模型和服务地址，`search.json` 记录实际模型名，密钥不写入这些文件。
 
 ### 复评一个候选及运行测试
 

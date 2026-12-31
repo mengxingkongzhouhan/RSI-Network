@@ -5,14 +5,7 @@ language: python
 diff_based_evolution: false
 random_seed: 42
 max_code_length: 4096
-llm:
-  models:
-    - name: deepseek-flash
-      weight: 1.0
-  api_base: https://api.deepseek.com
-  timeout: 120
-  retries: 0
-  max_tokens: 900
+# Live model settings are kept separately in model.yaml.
 prompt:
   system_message: |
     Optimize two-path per-flow load balancing in ns-3. Return only one short Python

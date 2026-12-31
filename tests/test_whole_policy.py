@@ -75,7 +75,7 @@ class WholePolicyTests(unittest.TestCase):
     def test_three_island_profile(self):
         import yaml
         def config(enabled):
-            configure(self.root, 50, "deepseek-flash", self.profile,
+            configure(self.root, 50, "example-model", self.profile,
                       3 if enabled else 1, 5 if enabled else 50)
             return yaml.safe_load((self.root/"config.yaml").read_text(encoding="utf8"))
         single, multi = config(False), config(True)

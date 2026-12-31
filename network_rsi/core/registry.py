@@ -30,9 +30,11 @@ def assemble(folder, spec: ExperimentSpec):
     return CATALOG.experiment(folder, spec)
 
 
-def launch(root, config, base, *, live=False, key=None):
+def launch(root, config, base, *, live=False, key=None, model_config=None):
     spec = parse_experiment(config, base)
-    return ExperimentRunner(CATALOG, root).run(spec, live=live, key=key)
+    return ExperimentRunner(CATALOG, root).run(
+        spec, live=live, key=key, model_config=model_config
+    )
 
 
 __all__ = [

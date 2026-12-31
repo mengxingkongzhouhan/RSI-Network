@@ -10,12 +10,13 @@ from network_rsi.core import read, save
 from network_rsi.core.specs import ExperimentSpec, EvolutionSpec, get_task
 from network_rsi.evolution import offline
 from network_rsi.evolution.feedback import install_feedback
+from network_rsi.evolution.model import load_model
 
 HERE = Path(__file__).resolve().parent
 
 
 def configure(folder, rounds, model, profile: EvolutionSpec, islands, interval, diff=False,
-              *, cpp_dedup="structure"):
+              *, cpp_dedup="structure", api_base=None):
     import yaml
 
     cfg = yaml.safe_load((HERE / "config.yaml").read_text(encoding="utf8"))
@@ -56,9 +57,9 @@ def configure(folder, rounds, model, profile: EvolutionSpec, islands, interval, 
         timeout=profile.timeout,
         max_tokens=profile.max_tokens,
     )
-    if model != "offline":
+    if api_base is not None:
         cfg["random_seed"] = None
-        cfg["llm"]["api_base"] = "https://api.deepseek.com"
+        cfg["llm"]["api_base"] = api_base
     (folder / "config.yaml").write_text(
         yaml.safe_dump(cfg, sort_keys=False), encoding="utf8"
     )
@@ -120,7 +121,7 @@ def global_migrations(database, root):
     database.migrate_programs = perform
 
 
-def adrs(exp, spec: ExperimentSpec, initial, *, live, key):
+def adrs(exp, spec: ExperimentSpec, initial, *, live, key, endpoint=None):
     from openevolve import OpenEvolve
     from openevolve.config import LLMConfig, LLMModelConfig, load_config
 
@@ -130,27 +131,30 @@ def adrs(exp, spec: ExperimentSpec, initial, *, live, key):
         raise ValueError(f"{spec.task} has no evolution profile")
     opts = spec.search
     rounds = opts.iterations
-    model = (
-        load_config(str(HERE / "config.yaml")).llm.models[0].name if live else "offline"
-    )
+    if live and endpoint is None:
+        endpoint = load_model()
+    model = endpoint.model if live else "offline"
     diff = opts.diff_based_evolution
     configure(
         root, rounds, model, profile, opts.islands, opts.migration_interval, diff,
         cpp_dedup=opts.cpp_dedup,
+        api_base=endpoint.api_base if live else None,
     )
     cfg = load_config(str(root / "config.yaml"))
     if profile.api_header:
         shutil.copy2(profile.api_header, root / profile.api_header.name)
     service = (
-        nullcontext("https://api.deepseek.com")
+        nullcontext(endpoint.api_base)
         if live
         else offline.local_api(profile.offline_generator(), diff=diff)
     )
     with worker_context(root, profile, diff), service as url:
+        # The key is added only in memory, never to the archived config.yaml.
         cfg.llm = LLMConfig(
             models=[LLMModelConfig(name=model)],
             api_base=url,
-            api_key=key if live else "offline",
+            api_key=(key or endpoint.credentials()) if live else "offline",
+            extra_body=endpoint.extra_body if live else None,
             retries=0,
             timeout=cfg.llm.timeout,
             max_tokens=cfg.llm.max_tokens,
@@ -228,9 +232,10 @@ def adrs(exp, spec: ExperimentSpec, initial, *, live, key):
 class AdrsSearch:
     name = "adrs"
 
-    def __init__(self, *, live: bool, key):
+    def __init__(self, *, live: bool, key, model_config=None):
         self.live = live
-        self.key = key
+        self.endpoint = load_model(model_config) if live else None
+        self.key = (key or self.endpoint.credentials()) if live else None
 
     def validate(self, spec: ExperimentSpec) -> None:
         opts = spec.search
@@ -255,16 +260,16 @@ class AdrsSearch:
             raise ValueError("iterations must be in [1,100] live or [1,3] offline")
 
     def run(self, exp, spec: ExperimentSpec, initial: str) -> dict:
-        return adrs(exp, spec, initial, live=self.live, key=self.key)
+        return adrs(exp, spec, initial, live=self.live, key=self.key, endpoint=self.endpoint)
 
 
 ENGINES = {"adrs": AdrsSearch}
 
 
-def build_search(spec: ExperimentSpec, live, key):
+def build_search(spec: ExperimentSpec, live, key, *, model_config=None):
     engine = spec.search.engine
     if engine not in ENGINES:
         raise ValueError(f"Unknown search engine: {engine}")
-    search = ENGINES[engine](live=live, key=key)
+    search = ENGINES[engine](live=live, key=key, model_config=model_config)
     search.validate(spec)
     return search

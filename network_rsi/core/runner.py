@@ -43,13 +43,15 @@ class ExperimentRunner:
                 raise ValueError("compare requires at least two different algorithms")
         return sources
 
-    def run(self, spec: ExperimentSpec, *, live=False, key=None) -> tuple[Path, dict]:
+    def run(
+        self, spec: ExperimentSpec, *, live=False, key=None, model_config=None
+    ) -> tuple[Path, dict]:
         if live and spec.mode != "evolve":
             raise ValueError("only evolve mode supports --live")
         if spec.promotion and spec.mode != "evolve":
             raise ValueError("promotion stages require evolve mode")
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-        label = ("deepseek" if live else "offline") if spec.mode == "evolve" else spec.mode
+        label = ("live" if live else "offline") if spec.mode == "evolve" else spec.mode
         folder = self.root / "runs" / f"{stamp}-{label}-{spec.task}"
         exp = self.catalog.experiment(folder, spec)
         sources = self.sources(spec)
@@ -59,7 +61,7 @@ class ExperimentRunner:
         if spec.mode == "evolve":
             from network_rsi.evolution.search import build_search
 
-            search = build_search(spec, live, key)
+            search = build_search(spec, live, key, model_config=model_config)
         folder.mkdir(parents=True)
         print(f"Experiment: {folder}", flush=True)
         archive = RunArchive(folder)

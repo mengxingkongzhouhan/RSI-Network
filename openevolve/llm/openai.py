@@ -4,12 +4,10 @@ OpenAI API interface for LLMs
 
 import asyncio
 import logging
-import time
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional
 
 import openai
 
-from openevolve.config import LLMConfig
 from openevolve.llm.base import LLMInterface
 
 logger = logging.getLogger(__name__)
@@ -32,6 +30,7 @@ class OpenAILLM(LLMInterface):
         self.retry_delay = model_cfg.retry_delay
         self.api_base = model_cfg.api_base
         self.api_key = model_cfg.api_key
+        self.extra_body = getattr(model_cfg, "extra_body", None)
         self.random_seed = getattr(model_cfg, "random_seed", None)
 
         # Set up API client
@@ -137,34 +136,13 @@ class OpenAILLM(LLMInterface):
 
     async def _call_api(self, params: Dict[str, Any]) -> str:
         """Make the actual API call"""
+        if self.extra_body:
+            params = {**params, "extra_body": self.extra_body}
 
-
-        if self.api_base.rstrip("/") == "https://api.deepseek.com":
-            params["extra_body"] = {"thinking": {"type": "disabled"}}
-
-        # Use asyncio to run the blocking API call in a thread pool
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         response = await loop.run_in_executor(
             None, lambda: self.client.chat.completions.create(**params)
         )
-        # Logging of system prompt, user message and response content
-        logger = logging.getLogger(__name__)
-        logger.debug(f"API parameters: {params}")
-        logger.debug(f"API response: {response.choices[0].message.content}")
-
         choice = response.choices[0]
-        content = choice.message.content or ""
-
-        print("\n========== DeepSeek Debug ==========", flush=True)
-
-        print("Finish reason:", choice.finish_reason, flush=True)
-
-        print("Token usage:", response.usage, flush=True)
-
-        print("Content length:", len(content), flush=True)
-
-        print("Content preview:", repr(content[:1000]), flush=True)
-
-        print("=====================================\n", flush=True)
-
-        return response.choices[0].message.content
+        logger.debug("Model %s completed with finish reason %s", self.model, choice.finish_reason)
+        return choice.message.content

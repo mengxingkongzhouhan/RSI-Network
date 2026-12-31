@@ -33,6 +33,8 @@ class LLMModelConfig:
     retries: int = None
     retry_delay: int = None
 
+    extra_body: Optional[Dict[str, Any]] = None
+
     # Reproducibility
     random_seed: Optional[int] = None
 
@@ -99,6 +101,7 @@ class LLMConfig(LLMModelConfig):
         shared_config = {
             "api_base": self.api_base,
             "api_key": self.api_key,
+            "extra_body": self.extra_body,
             "temperature": self.temperature,
             "top_p": self.top_p,
             "max_tokens": self.max_tokens,
