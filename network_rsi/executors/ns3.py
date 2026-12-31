@@ -15,8 +15,10 @@ from network_rsi.scenarios import moe
 
 
 def check_ns3():
-    if not simulator.engine().exists():
-        raise RuntimeError("ns-3 is unavailable")
+    from network_rsi.executors.guest import DEFAULT_IMAGE
+
+    if not DEFAULT_IMAGE.is_file():
+        raise RuntimeError("ns-3 guest image is unavailable; run tools/build_ns3_ub.py first")
 
 
 def routing_rows(jobs, results):

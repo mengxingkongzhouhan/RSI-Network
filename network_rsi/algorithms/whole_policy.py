@@ -19,16 +19,15 @@ ZIG = BUILD / "ziglang/zig.exe"
 
 
 def check_environment():
-    from network_rsi.executors.simulator import VM, engine
+    from network_rsi.executors.simulator import VM
 
     if (
-        engine() != VM
-        or not ZIG.is_file()
+        not ZIG.is_file()
         or not (VM / "ns3ub.cpio").is_file()
     ):
         raise RuntimeError(
-            "C++ evolution requires the isolated Windows VM backend. "
-            "Build the ns3_ub guest with tools/build_ns3_ub.py and unset NS3_BINARY."
+            "C++ evolution requires the ns3_ub guest and its Zig toolchain. "
+            "Build the ns3_ub guest with tools/build_ns3_ub.py first."
         )
 
 

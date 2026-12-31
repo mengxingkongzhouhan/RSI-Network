@@ -1,4 +1,4 @@
-"""Rebuild the isolated x86-64 Linux simulator for a Windows host.
+"""Bootstrap the pinned Windows-host guest toolchain, kernel and sysroot.
 
 Requires Python 3.12 and 7-Zip. No installer is run; downloads stay in .local.
 """
@@ -45,25 +45,6 @@ def unpack_deb(src):
                     tf.extract(item,BUILD/"sys",filter="data")
 
 
-def compile_scenario():
-    zig = str(BUILD/"ziglang/zig.exe")
-    env = dict(os.environ, ZIG_LOCAL_CACHE_DIR=str(BUILD/"zig-local"),
-               ZIG_GLOBAL_CACHE_DIR=str(BUILD/"zig-global"))
-    def cc(*args):
-        sp.run([zig,"cc","-target","x86_64-linux-gnu",*args],cwd=BUILD,env=env,check=True)
-    inc = "sys/usr/include"
-    headers = []
-    for sub in ("c++/12","x86_64-linux-gnu/c++/12","x86_64-linux-gnu",""):
-        headers += ["-isystem",inc+"/"+sub]
-    cc("-O2","-DRSI_GUEST","-std=c++17","-nostdinc++",*headers,"-c","../../ns3/network-rsi.cc","-o","scenario.o")
-    lib = "sys/usr/lib/x86_64-linux-gnu/"
-    glib = "sys/lib/x86_64-linux-gnu/"
-    cc("-nostdlib","-no-pie",lib+"crt1.o",lib+"crti.o","scenario.o",
-       *(lib+"libns3-"+m+".so.37" for m in ("point-to-point","network","stats","core")),
-       lib+"libstdc++.so.6.0.30",glib+"libgcc_s.so.1",glib+"libm.so.6",glib+"libc.so.6",
-       lib+"crtn.o","-o","scenario")
-
-
 def find_7zip():
     candidates = [
         os.environ.get("SEVEN_ZIP_PATH"),
@@ -82,7 +63,7 @@ def find_7zip():
 
 def main():
     if sys.platform!="win32":
-        raise SystemExit("For native Linux use bash tools/build_linux.sh")
+        raise SystemExit("This host bootstrap is for Windows x64 only")
     BUILD.mkdir(parents=True,exist_ok=True)
     seven = find_7zip()
     if not seven:
@@ -97,8 +78,8 @@ def main():
         if name=="qemu.full" and not (GUEST/"qemu/qemu-system-x86_64.exe").exists():
             sp.run([seven,"x",str(p),"-o"+str(GUEST/"qemu"),"qemu-system-x86_64.exe",
                     "*.dll","share\\*","-y"],check=True)
-    compile_scenario()
-    sp.run([sys.executable,str(ROOT/"tools/make_guest.py"),str(BUILD)],check=True)
+    GUEST.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(BUILD/"virt",GUEST/"kernel")
     print("Ready:",GUEST)
 
 

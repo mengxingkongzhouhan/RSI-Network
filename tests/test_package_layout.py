@@ -107,6 +107,8 @@ class PackageLayoutTests(unittest.TestCase):
         ):
             with self.subTest(module=name), self.assertRaises(ModuleNotFoundError):
                 importlib.import_module(name)
+        self.assertFalse((ROOT / "tools/build_linux.sh").exists())
+        self.assertFalse((ROOT / "tools/make_guest.py").exists())
 
     def test_experiment_files_resolve(self):
         for path in (ROOT / "experiments").glob("*.yaml"):

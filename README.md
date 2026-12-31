@@ -17,7 +17,7 @@
 
 [完整负载均衡实测报告](output/lb-full/index.html) · [逐场景与逐轮数据](output/lb-full/summary.json) · [第 10 轮入选策略](experiments/reference/balance_full.cpp)
 
-默认 `.\run.cmd` 在 EP128 上离线进化完整 C++ 负载均衡程序，使用三个本地候选做端到端检查。加 `--live --iterations 10` 会调用真实 DeepSeek API。完整拥塞控制用 `--moe-evolve`。旧双路径公式实验改用 `--two-path`。仅有旧镜像 `base.cpio` 的机器请按[重建说明](#在其他环境重建)生成 ns-3-UB 镜像。
+默认 `.\run.cmd` 在 EP128 上离线进化完整 C++ 负载均衡程序，使用三个本地候选做端到端检查。加 `--live --iterations 10` 会调用真实 DeepSeek API。完整拥塞控制用 `--moe-evolve`。旧双路径公式实验改用 `--two-path`。所有仿真与评估均通过 `ns3_ub` 客体运行。
 
 在项目根目录运行以下命令。配置引用项目内的历史冠军源码，可脱离原来的 `runs/` 目录重现对比。Windows 使用现有的 `run.cmd`，其他环境使用 `python run.py`。读取 YAML 需要 PyYAML。
 
@@ -75,7 +75,7 @@ scenario:
 
 ## 两层 400 Gb/s 拓扑
 
-运行 `.\run.cmd --topology`（Linux 下用 `python run.py --topology`）在 ns-3 中建立 136 个节点和 1,472 条全双工点对点链路。每个端口在两个方向上各有 400 Gb/s 带宽。使用旧仿真程序的机器需要先按下文重建。
+运行 `.\run.cmd --topology`在 ns-3 中建立 136 个节点和 1,472 条全双工点对点链路。每个端口在两个方向上各有 400 Gb/s 带宽。
 
 | 层级 | 节点 | 端口分配（编号从 0 开始） |
 | --- | --- | --- |
@@ -133,7 +133,7 @@ scenario:
 - `s.flows` 提供所有活跃 QP 的稳定 ID、源宿、两跳端口、组、就绪时刻、未发送和未确认包数、当前速率等。组编号仍按批次和通信阶段合成，专家就绪状态取自仿真器。策略可以忽略组编号。
 - `d.grants[i].rate` 对未发完的 QP 至少为 1 bit/s，已发完的填 0，且不得超过单流上限或任何一跳的物理总容量。首包额度 `firstCredit` 取 0 到 1，1 表示获得第一次授权即可入队，真实物理端口仍按 400 Gb/s 串行发送。
 - `d.refresh` 设定 ACK 刷新最短间隔（0.2 到 100 μs），新需求也会触发重算。`d.combineDelayNs` 设定后续回传合并等待上限（0 到 5000 ns）。拓扑、路径、流量、物理排队、ACK、计算依赖及评价器固定。
-- 当前整程序模式使用 Windows 上的 Zig 交叉编译和无网络、无持久盘的 Linux QEMU 客体。旧环境先按[重建说明](#在其他环境重建)生成 ns-3-UB 镜像并取消 `NS3_BINARY` 覆盖。候选可执行文件只在客体内的独立低权限进程运行，使用限时、限内存和二进制管道。宿主负责源码检查与编译，不能将此视为对恶意编译输入的完整沙箱。原生 Linux 入口可运行回放和选路对比，但不能编译新的完整控制器。
+- 当前整程序模式使用宿主上的 Zig 交叉编译和无网络、无持久盘的 x86_64 Linux QEMU 客体。所有仿真入口统一经由 `ns3_ub` 客体，宿主原生 ns-3 回退路径已移除；当前宿主构建脚本仅支持 Windows x64，Linux 宿主适配尚待完成。候选可执行文件只在客体内的独立低权限进程运行，使用限时、限内存和二进制管道。宿主负责源码检查与编译，不能将此视为对恶意编译输入的完整沙箱。
 
 ### 评分与复测
 
@@ -274,9 +274,9 @@ python -m venv .venv
 .\run.cmd
 ```
 
-脚本用 Zig 交叉编译 ns-3-UB 的 core/network/stats/point-to-point/unified-bus 模块、本项目场景和 `ub-quick-example`，生成 `.local/ns3-ub/network-rsi`、`.local/guest/ns3ub.cpio` 与 `.local/guest/ns3ub_cc.cpio`，原有 base.cpio 保持不变。它还会给 ns-3-UB 的 `UbCongestionControl::Create` 增加可选的 `RSI_UB_CC_PLUGIN` 动态插件入口；未设置该环境变量时仍使用原生 CAQM/DCQCN。随后把实验 YAML 的 `environment` 改为 `ns3_ub` 即可；仓库提供 [ns3_ub_balance.yaml](experiments/ns3_ub_balance.yaml) 和 [ns3_ub_moe.yaml](experiments/ns3_ub_moe.yaml) 两个对照配置。
+脚本用 Zig 交叉编译 ns-3-UB 的 core/network/stats/point-to-point/unified-bus 模块、本项目场景和 `ub-quick-example`，生成 `.local/ns3-ub/network-rsi`（来宾内仿真可执行文件）、`.local/guest/ns3ub.cpio` 与 `.local/guest/ns3ub_cc.cpio`。它还会给 ns-3-UB 的 `UbCongestionControl::Create` 增加可选的 `RSI_UB_CC_PLUGIN` 动态插件入口；未设置该环境变量时仍使用原生 CAQM/DCQCN。宿主机上的实验 YAML 使用 `environment: ns3_ub`；仓库提供 [ns3_ub_balance.yaml](experiments/ns3_ub_balance.yaml) 和 [ns3_ub_moe.yaml](experiments/ns3_ub_moe.yaml) 两个对照配置。
 
-Windows 虚拟机模式下，`--evaluate`、`--moe-evaluate`、`--moe`、`--moe-replay` 和 `--topology` 与模块化实验共用 `ns3ub.cpio`。UB DCQCN 插件使用专用镜像 `ns3ub_cc.cpio`。缺失镜像时请重新构建，程序不会自动切回 `base.cpio`。
+所有仿真模式（包括 `--evaluate`、`--moe-evaluate`、`--moe`、`--moe-replay` 和 `--topology`）与模块化实验统一共用 `ns3ub.cpio`。UB DCQCN 插件使用专用镜像 `ns3ub_cc.cpio`。缺失镜像时请重新构建；不存在宿主原生 ns-3 回退路径。
 
 ### ns-3-UB DCQCN 算法替换
 
@@ -307,14 +307,4 @@ Windows 虚拟机模式下，`--evaluate`、`--moe-evaluate`、`--moe`、`--moe-
 
 UB 场景筛选沿用原始 JSON 所在目录解析 `dir`。复评 UB 归档时，程序会根据每个任务的起止时间重新计算平均时延，核对任务 ID、数量和汇总值。缺少任务明细或数据不一致的归档会被拒绝。
 
-**Linux / WSL** 可用系统 ns-3 运行双路径公式评估等原生入口。模块化 `ns3_ub` 实验需要 Windows 虚拟机。Debian 12 可安装 g++、pkg-config、libns3-dev、libgsl-dev、python3-dev、python3-venv。进入本项目目录后执行以下命令。
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-bash tools/build_linux.sh
-python run.py --evaluate network_rsi/algorithms/initial_program.py
-```
-
-若使用独立 ns-3 源码树，将 NS3_HOME 设为专用构建目录的源码根路径，脚本会把本项目场景复制到 scratch/ 并配置构建。也可用 NS3_BINARY 指定已编译的本项目场景二进制文件。Linux 原生启动脚本未在本机单独实测。
+**Linux 宿主**：当前分支的宿主构建与执行仅实现于 Windows x64 + x86_64 Linux QEMU 客体；`tools/build_linux.sh`、`NS3_BINARY`、原生 `.local/network-rsi` 回退及旧 `base.cpio` 构建路径均已移除。Linux 上不能再绕过 `ns3_ub` 客体直接跑仿真。纯 Python 单元测试和 `--rescore` 不依赖仿真，可以在 Linux 运行；完整自动迭代需要先完成宿主层 Linux 适配（QEMU/Zig 宿主二进制、路径与包装脚本）。

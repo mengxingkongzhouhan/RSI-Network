@@ -1,6 +1,7 @@
 """Lifecycle, Builder and staged-promotion contracts for pluggable environments."""
 
 from dataclasses import replace
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -135,6 +136,24 @@ class ExtensionTests(unittest.TestCase):
              patch.object(guest, "boot", boot), \
              self.assertRaisesRegex(RuntimeError, "boot intercepted"):
             topology.export(self.root)
+
+    def test_native_simulator_override_is_ignored(self):
+        from network_rsi.executors import simulator
+
+        native = self.root / "network-rsi"
+        with patch.dict(os.environ, {"NS3_BINARY": str(native)}):
+            self.assertEqual(simulator.engine(), simulator.VM)
+
+    def test_simulator_batch_always_runs_through_guest(self):
+        from network_rsi.executors import guest, simulator
+
+        row = {"sent": 1}
+        with (
+            patch.dict(os.environ, {"NS3_BINARY": str(self.root / "network-rsi")}),
+            patch.object(guest, "run_guest", return_value=[row]) as run,
+        ):
+            self.assertEqual(simulator.run_batch([["-1"]]), [row])
+        run.assert_called_once_with([["-1"]])
 
     def test_guest_image_selection_is_scoped(self):
         previous = guest._ACTIVE_IMAGE, guest._ACTIVE_MEMORY
