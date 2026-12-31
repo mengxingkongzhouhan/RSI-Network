@@ -9,7 +9,6 @@ import yaml
 
 from network_rsi.core.paths import ROOT
 
-DEFAULT_EXPERIMENT = ROOT / "experiments/network.yaml"
 CC = "ub.dcqcn.v1"
 LB = "ub.lb.v1"
 TASKS = {"congestion_control": CC, "load_balancing": LB}
@@ -81,7 +80,7 @@ class EvaluationSpec:
 
 @dataclass(frozen=True)
 class SearchSpec:
-    iterations: int = 1
+    iterations: int | None = None
     islands: int = 1
     migration_interval: int = 50
     diff_based_evolution: bool = False
@@ -137,7 +136,11 @@ def parse_search(data: dict | None) -> SearchSpec:
             "cpp_dedup",
         ),
     )
-    iterations = data.get("iterations", 1)
+    iterations = data.get("iterations")
+    if iterations is not None and (
+        type(iterations) is not int or not 1 <= iterations <= 100
+    ):
+        raise ValueError("--iterations must be an integer in [1, 100]")
     islands = data.get("islands", 1)
     interval = data.get("migration_interval", 50)
     diff = data.get("diff_based_evolution", False)
@@ -145,7 +148,6 @@ def parse_search(data: dict | None) -> SearchSpec:
     if cpp_dedup not in ("structure", "parameters"):
         raise ValueError("evolution.cpp_dedup must be structure or parameters")
     for name, value, maximum in (
-        ("iterations", iterations, 100),
         ("islands", islands, 100),
         ("migration_interval", interval, 10000),
     ):
@@ -233,10 +235,15 @@ def parse_experiment(config, base):
     )
 
 
-def load_experiment(path=DEFAULT_EXPERIMENT, *, iterations=None):
-    config = yaml.safe_load(path.read_text(encoding="utf-8-sig"))
+def load_experiment(path, *, iterations=None):
+    try:
+        config = yaml.safe_load(path.read_text(encoding="utf-8-sig"))
+    except yaml.YAMLError as exc:
+        raise ValueError(f"Invalid experiment YAML in {path}: {exc}") from exc
     if iterations is not None:
-        config.setdefault("evolution", {})["iterations"] = iterations
+        _require_mapping(config, "experiment")
+        search = config.setdefault("evolution", {})
+        _require_mapping(search, "evolution")["iterations"] = iterations
     return parse_experiment(config, path.parent)
 
 

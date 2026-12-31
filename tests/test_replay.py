@@ -9,14 +9,14 @@ from unittest.mock import patch
 from network_rsi.core import save
 from network_rsi.core.specs import experiment_to_dict, load_experiment, source
 from network_rsi.scenarios.network import prepare_network
-from replay.runner import restore
+from replay.runner import DEFAULT_EXPERIMENT, restore
 
 
 class SnapshotTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.run_dir = self.root / "moved"
-        spec = load_experiment()
+        spec = load_experiment(DEFAULT_EXPERIMENT)
         manifest = prepare_network(spec.base, self.run_dir, network=spec.network)
         save(self.run_dir / "manifest.json", manifest)
         config = experiment_to_dict(spec)

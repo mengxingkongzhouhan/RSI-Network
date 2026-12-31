@@ -1,6 +1,6 @@
 # UB 进化配置
 
-入口和安装说明见 [README](../README.md)。[默认实验](../experiments/network.yaml) 在四主机叶脊网络上进化负载均衡。要在同一份数据上进化拥塞控制，只需改为 `task: congestion_control`。
+入口和安装说明见 [README](../README.md)。[负载均衡实验](../experiments/network.yaml) 使用四主机叶脊网络。要在同一份数据上进化拥塞控制，只需改为 `task: congestion_control`。
 
 ## 算法
 
@@ -42,7 +42,6 @@ network:
 evaluation:
   metrics: {mean_fct: 0.5, p99_fct: 0.2, throughput: 0.2, fairness: 0.1}
 evolution:
-  iterations: 1
   cpp_dedup: parameters
 ```
 
@@ -58,4 +57,6 @@ evolution:
 | `queue_bytes` | 选路时对候选端口采样，取对应优先级积压与端口发送队列字节数之和的最大值 | 越小越好，计算比值前两侧各加 1 字节 |
 
 
-`cpp_dedup: parameters` 允许调整数值参数，`structure` 要求修改逻辑结构。命令行 `--iterations` 优先于 YAML。进化使用 [tasks/](../tasks/) 中的提示词和 C++ 接口定义，只有开发集观测会反馈给模型。需要单独测量一份算法时使用[独立回放](../replay/README.md)。
+启动进化时必须在命令行指定实验和轮数，例如 `python run.py --experiment experiments/network.yaml --iterations 20`。旧 YAML 中的 `evolution.iterations` 不能代替命令行参数。
+
+`cpp_dedup: parameters` 允许调整数值参数，`structure` 要求修改逻辑结构。进化使用 [tasks/](../tasks/) 中的提示词和 C++ 接口定义，只有开发集观测会反馈给模型。需要单独测量一份算法时使用[独立回放](../replay/README.md)。

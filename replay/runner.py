@@ -9,7 +9,6 @@ from network_rsi.core.experiment import Simulation, new_folder, prepare
 from network_rsi.core.paths import ROOT
 from network_rsi.core.specs import (
     CC,
-    DEFAULT_EXPERIMENT,
     LB,
     EvaluationSpec,
     load_experiment,
@@ -18,6 +17,8 @@ from network_rsi.core.specs import (
 from network_rsi.evaluation.objectives import measurements
 from network_rsi.executors.ub import check_ub
 from network_rsi.scenarios.network import check_cases, manifest
+
+DEFAULT_EXPERIMENT = ROOT / "experiments/network.yaml"
 
 
 def restore(run, output):

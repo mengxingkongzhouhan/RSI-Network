@@ -12,6 +12,8 @@ from network_rsi.evolution.search import adrs
 
 
 def evolve(spec, *, model_config=None, output=ROOT / "runs"):
+    if spec.search.iterations is None:
+        raise ValueError("Evolution requires an explicit iteration count")
     initial = source(spec.initial, spec.task, spec.base)
     baseline = source(spec.baseline, spec.task, spec.base)
     for code in (initial, baseline):

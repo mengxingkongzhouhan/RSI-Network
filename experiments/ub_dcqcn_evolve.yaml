@@ -60,5 +60,4 @@ evaluation:
   metrics:
   - mean_fct
 evolution:
-  iterations: 1
   cpp_dedup: parameters

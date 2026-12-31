@@ -15,6 +15,25 @@ class EntrypointTests(unittest.TestCase):
             [sys.executable, *args], cwd=ROOT, text=True, capture_output=True
         )
 
+    def test_evolution_requires_experiment_and_iterations(self):
+        experiment = ["--experiment", "experiments/network.yaml"]
+        iterations = ["--iterations", "20"]
+        for args, missing in (
+            ([], ["--experiment", "--iterations"]),
+            (experiment, ["--iterations"]),
+            (iterations, ["--experiment"]),
+        ):
+            with self.subTest(args=args):
+                result = self.cli("run.py", *args)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                for flag in missing:
+                    self.assertIn(flag, result.stderr.splitlines()[-1])
+        for value in ("0", "-1", "101", "1.5"):
+            with self.subTest(value=value):
+                result = self.cli("run.py", *experiment, "--iterations", value)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+
     def test_removed_modes_are_not_dispatched(self):
         for args in (
             ["--live"],
@@ -28,7 +47,16 @@ class EntrypointTests(unittest.TestCase):
             ["--mode", "compare"],
         ):
             with self.subTest(args=args):
-                self.assertEqual(self.cli("run.py", *args).returncode, 2)
+                result = self.cli(
+                    "run.py",
+                    "--experiment",
+                    "experiments/network.yaml",
+                    "--iterations",
+                    "1",
+                    *args,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("unrecognized arguments", result.stderr)
 
     def test_replay_does_not_import_search_or_models(self):
         result = self.cli(
@@ -45,7 +73,7 @@ class EntrypointTests(unittest.TestCase):
         self.assertEqual(
             {path.stem for path in (ROOT / "tasks").glob("*.yaml")}, {CC, LB}
         )
-        self.assertEqual(load_experiment().task, LB)
+        self.assertEqual(load_experiment(ROOT / "experiments/network.yaml").task, LB)
         for path in (ROOT / "experiments").glob("*.yaml"):
             spec = load_experiment(path)
             for algorithm, task in (

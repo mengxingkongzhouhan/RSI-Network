@@ -61,10 +61,19 @@ class ModelTests(unittest.TestCase):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 model.load_model(self.write(self.local, **fields))
 
-    def test_default_cli_requires_model_before_simulation(self):
+    def test_cli_requires_model_before_simulation(self):
         self.write(self.local, api_key_env="TEST_MISSING_TOKEN")
         with (
-            patch("sys.argv", ["run.py"]),
+            patch(
+                "sys.argv",
+                [
+                    "run.py",
+                    "--experiment",
+                    "experiments/network.yaml",
+                    "--iterations",
+                    "1",
+                ],
+            ),
             patch.dict(os.environ, TEST_MISSING_TOKEN=""),
             patch("getpass.getpass", return_value=""),
             patch.object(runner, "new_folder", side_effect=AssertionError),
@@ -85,10 +94,13 @@ class ModelTests(unittest.TestCase):
             run.main()
         return driver.call_args.kwargs["config"]
 
-    def test_default_cli_uses_local_model_for_one_round(self):
+    def test_cli_uses_local_model_for_requested_rounds(self):
         self.write(self.local, name="local-model", api_key_env=None)
-        config = self.cli_config()
-        self.assertEqual(config.max_iterations, 1)
+        config = self.cli_config(
+            "--experiment", "experiments/ub_dcqcn_evolve.yaml", "--iterations", "7"
+        )
+        self.assertEqual(config.max_iterations, 7)
+        self.assertIn("rsi_create_cc", config.prompt.system_message)
         self.assertEqual(config.llm.models[0].name, "local-model")
         self.assertEqual(
             config.llm.models[0].system_message, config.prompt.system_message
@@ -105,7 +117,14 @@ class ModelTests(unittest.TestCase):
             extra_body=options,
         )
         with patch.dict(os.environ, TEST_MODEL_TOKEN="synthetic-token"):
-            config = self.cli_config("--model-config", str(path), "--iterations", "20")
+            config = self.cli_config(
+                "--experiment",
+                "experiments/network.yaml",
+                "--model-config",
+                str(path),
+                "--iterations",
+                "20",
+            )
         self.assertEqual(config.max_iterations, 20)
         llm = config.llm
         saved = (self.root / "config.yaml").read_text(encoding="utf8")

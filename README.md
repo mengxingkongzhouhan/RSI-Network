@@ -4,24 +4,27 @@
 
 ## 进化
 
-已部署的机器在仓库根目录运行。Linux 先执行 `source .venv/bin/activate`。Windows 可将 `python run.py` 替换成 `.\run.cmd`。
+每次启动进化都必须指定实验文件 `--experiment` 和进化轮数 `--iterations`（1–100 的整数）。缺少任一参数会直接退出。请在仓库根目录运行，Linux 先执行 `source .venv/bin/activate`。
 
 **启动进化会调用配置好的模型，可能产生费用。** 只想测试仿真环境时，运行 `python -m replay`。
 
-模型配置按 `--model-config 路径`、`.local/model.yaml`、[model.yaml](model.yaml) 的顺序选取。将 API 密钥放入所选配置的 `api_key_env` 指定的环境变量。进化轮数由实验 YAML 中的 `evolution.iterations` 指定，支持 1–100 轮。
+模型配置按 `--model-config 路径`、`.local/model.yaml`、[model.yaml](model.yaml) 的顺序选取。将 API 密钥放入所选配置的 `api_key_env` 指定的环境变量。
 
 ```bash
-# 默认进化负载均衡算法，运行一轮
-python run.py
+# 负载均衡，进化 20 轮
+python run.py --experiment experiments/network.yaml --iterations 20
 
-# 用现有 DCQCN 多场景数据进化拥塞控制
-python run.py --experiment experiments/ub_dcqcn_evolve.yaml
-
-# 覆盖配置中的轮数
-python run.py --iterations 20
+# DCQCN 多场景拥塞控制，进化 20 轮
+python run.py --experiment experiments/ub_dcqcn_evolve.yaml --iterations 20
 ```
 
-默认使用 [experiments/network.yaml](experiments/network.yaml)。在这一份配置中切换 `task` 即可复用相同的拓扑和流量。详见[配置和指标](docs/shared-network.zh-CN.md)。
+Windows 也可通过脚本启动，例如运行 20 轮拥塞控制进化。
+
+```powershell
+.\run.cmd --experiment experiments/ub_dcqcn_evolve.yaml --iterations 20
+```
+
+在 [experiments/network.yaml](experiments/network.yaml) 中切换 `task` 即可复用相同的拓扑和流量。详见[配置和指标](docs/shared-network.zh-CN.md)。
 
 | 任务 | 进化对象 | 固定对象 |
 |---|---|---|
