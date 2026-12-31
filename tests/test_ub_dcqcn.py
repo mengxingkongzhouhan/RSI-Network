@@ -90,6 +90,9 @@ class UbDcqcnTests(unittest.TestCase):
         case = folder / "case"
         case.mkdir()
         output = folder / "out"
+        image = folder / "ns3ub_cc.cpio"
+        image.touch()
+        self.enterContext(patch.object(ub_exec, "GUEST_IMAGE", image))
         detail = "RSI_UB_EXIT=139\nSegmentation fault\nRSI_UB_DONE\n"
         with patch.object(ub_exec, "boot_text", return_value=(0, detail, b"")):
             with self.assertRaises(RuntimeError) as raised:
@@ -104,6 +107,9 @@ class UbDcqcnTests(unittest.TestCase):
         folder = Path(self.enterContext(TemporaryDirectory()))
         case = folder / "case"
         case.mkdir()
+        image = folder / "ns3ub_cc.cpio"
+        image.touch()
+        self.enterContext(patch.object(ub_exec, "GUEST_IMAGE", image))
         detail = "RSI_UB_EXIT=1\nmake_cc failed\nRSI_UB_DONE\n"
         with patch.object(ub_exec, "boot_text", return_value=(0, detail, b"")):
             with self.assertRaises(InvalidCandidate):
