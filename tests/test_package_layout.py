@@ -17,6 +17,7 @@ class EntrypointTests(unittest.TestCase):
 
     def test_removed_modes_are_not_dispatched(self):
         for args in (
+            ["--live"],
             ["--moe"],
             ["--topology"],
             ["--generate-only"],
@@ -28,9 +29,6 @@ class EntrypointTests(unittest.TestCase):
         ):
             with self.subTest(args=args):
                 self.assertEqual(self.cli("run.py", *args).returncode, 2)
-        self.assertEqual(
-            self.cli("run.py", "--model-config", "model.yaml").returncode, 2
-        )
 
     def test_replay_does_not_import_search_or_models(self):
         result = self.cli(

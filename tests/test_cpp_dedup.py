@@ -13,11 +13,11 @@ from network_rsi.core import read, save
 from network_rsi.core.paths import ROOT
 from network_rsi.core.specs import (
     experiment_to_dict,
-    get_task,
     parse_experiment,
     source,
 )
 from network_rsi.evolution.adrs_callback import evaluate
+from network_rsi.evolution.model import ModelConfig
 from network_rsi.evolution.search import configure
 
 
@@ -95,10 +95,7 @@ class CppDedupTests(unittest.TestCase):
         save(self.root / "experiment.json", experiment_to_dict(spec))
         self.enterContext(patch.dict(os.environ, RSI_RUN=str(self.root)))
         trial = self.root / "proposal.cc"
-        profile = get_task(spec.task).evolution
-        configure(
-            self.root, 1, "offline", profile, 1, 5, cpp_dedup=spec.search.cpp_dedup
-        )
+        configure(self.root, spec, ModelConfig("test", "https://example.invalid"))
         self.assertIn(
             "Numeric tuning is allowed", (self.root / "prompt.txt").read_text()
         )

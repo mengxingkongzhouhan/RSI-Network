@@ -3,12 +3,14 @@
 import csv
 import unittest
 from collections import defaultdict
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from network_rsi.core import read
 from network_rsi.core.paths import ROOT
-from network_rsi.core.specs import get_task, load_experiment
+from network_rsi.core.specs import load_experiment
+from network_rsi.evolution.model import ModelConfig
 from network_rsi.evolution.search import configure
 from network_rsi.scenarios.network import cases_ub, prepare_network
 
@@ -21,7 +23,7 @@ def rows(folder, name):
 class GeneralizationTests(unittest.TestCase):
     def setUp(self):
         self.folder = Path(self.enterContext(TemporaryDirectory()))
-        spec = load_experiment(ROOT / "experiments/ub_dcqcn_evolve.yaml")
+        self.spec = spec = load_experiment(ROOT / "experiments/ub_dcqcn_evolve.yaml")
         prepare_network(spec.base, self.folder, network=spec.network)
 
     def test_validation_holds_out_topologies_and_traffic_across_seeds(self):
@@ -75,15 +77,19 @@ class GeneralizationTests(unittest.TestCase):
         self.assertTrue(any(len(rows(c["path"], "node.csv")) > 2 for c in val))
 
     def test_model_sees_only_development_names_and_correct_factory_abi(self):
-        profile = get_task("ub.dcqcn.v1").evolution
-        spec = read(self.folder / "ub.json")
+        snapshot = read(self.folder / "ub.json")
         for diff in (False, True):
-            configure(self.folder, 1, "offline", profile, 1, 5, diff=diff)
+            search = replace(self.spec.search, diff_based_evolution=diff)
+            configure(
+                self.folder,
+                replace(self.spec, search=search),
+                ModelConfig("test", "https://example.invalid"),
+            )
             prompt = (self.folder / "prompt.txt").read_text(encoding="utf8")
             self.assertNotIn("int return ABI", prompt)
             self.assertIn(
                 'extern "C" ns3::UbCongestionControl* rsi_create_cc(int nodeType)',
                 prompt,
             )
-            for case in spec["cases"]:
+            for case in snapshot["cases"]:
                 self.assertEqual(case["name"] in prompt, case["split"] == "development")

@@ -1,11 +1,10 @@
-max_iterations: 3
 checkpoint_interval: 1
 log_level: INFO
 language: cpp
 diff_based_evolution: false
-random_seed: 42
+random_seed: null
 max_code_length: 64000
-# Live model settings are kept separately in model.yaml.
+# Model settings are kept separately in model.yaml.
 prompt:
   num_top_programs: 2
   num_diverse_programs: 1

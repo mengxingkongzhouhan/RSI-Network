@@ -1,4 +1,4 @@
-"""Model selection, live request options and isolation from offline experiments."""
+"""Check the evolution CLI and model request settings without sending requests."""
 
 import asyncio
 import os
@@ -6,13 +6,12 @@ import tempfile
 import unittest
 from dataclasses import asdict
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import yaml
 
-from network_rsi.core.specs import load_experiment
-from network_rsi.evolution import model, search
+import run
+from network_rsi.evolution import model, runner
 
 
 class ModelTests(unittest.TestCase):
@@ -62,34 +61,53 @@ class ModelTests(unittest.TestCase):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 model.load_model(self.write(self.local, **fields))
 
-    def test_offline_does_not_read_model_or_ask_for_key(self):
+    def test_default_cli_requires_model_before_simulation(self):
+        self.write(self.local, api_key_env="TEST_MISSING_TOKEN")
         with (
-            patch.object(search, "load_model", side_effect=AssertionError),
-            patch("getpass.getpass", side_effect=AssertionError),
+            patch("sys.argv", ["run.py"]),
+            patch.dict(os.environ, TEST_MISSING_TOKEN=""),
+            patch("getpass.getpass", return_value=""),
+            patch.object(runner, "new_folder", side_effect=AssertionError),
+            self.assertRaisesRegex(ValueError, "TEST_MISSING_TOKEN"),
         ):
-            engine = search.build_search(load_experiment(), False, None)
-            self.assertIsNone(engine.endpoint)
+            run.main()
 
-    def test_live_worker_receives_config_and_archive_omits_token(self):
+    def cli_config(self, *args):
+        with (
+            patch("sys.argv", ["run.py", *args]),
+            patch.object(runner, "new_folder", return_value=self.root),
+            patch.object(runner, "prepare") as prepare,
+            patch("openevolve.OpenEvolve", side_effect=StopIteration) as driver,
+            self.assertRaises(StopIteration),
+        ):
+            prepare.return_value.folder = self.root
+            prepare.return_value.execute.return_value = []
+            run.main()
+        return driver.call_args.kwargs["config"]
+
+    def test_default_cli_uses_local_model_for_one_round(self):
+        self.write(self.local, name="local-model", api_key_env=None)
+        config = self.cli_config()
+        self.assertEqual(config.max_iterations, 1)
+        self.assertEqual(config.llm.models[0].name, "local-model")
+        self.assertEqual(
+            config.llm.models[0].system_message, config.prompt.system_message
+        )
+
+    def test_cli_passes_model_to_worker_and_archive_omits_token(self):
         from openevolve.config import LLMModelConfig
         from openevolve.llm.openai import OpenAILLM
 
-        spec = load_experiment()
-        exp = SimpleNamespace(folder=self.root)
         options = {"custom_option": {"enabled": True}}
         path = self.write(
-            self.local, api_key_env="TEST_MODEL_TOKEN", extra_body=options
+            self.root / "custom.yaml",
+            api_key_env="TEST_MODEL_TOKEN",
+            extra_body=options,
         )
         with patch.dict(os.environ, TEST_MODEL_TOKEN="synthetic-token"):
-            engine = search.build_search(spec, True, None, model_config=path)
-
-        with (
-            patch("openevolve.OpenEvolve", side_effect=StopIteration) as driver,
-            patch.object(search, "install_feedback"),
-            self.assertRaises(StopIteration),
-        ):
-            engine.run(exp, spec, "seed")
-        llm = driver.call_args.kwargs["config"].llm
+            config = self.cli_config("--model-config", str(path), "--iterations", "20")
+        self.assertEqual(config.max_iterations, 20)
+        llm = config.llm
         saved = (self.root / "config.yaml").read_text(encoding="utf8")
         self.assertNotIn("synthetic-token", saved)
         self.assertEqual(yaml.safe_load(saved)["llm"]["api_base"], llm.api_base)

@@ -7,15 +7,17 @@ from network_rsi.core import SPLITS, save
 from network_rsi.core.experiment import new_folder, prepare
 from network_rsi.core.paths import ROOT
 from network_rsi.core.specs import LB, source
-from network_rsi.evolution.search import build_search
+from network_rsi.evolution.model import load_model
+from network_rsi.evolution.search import adrs
 
 
-def evolve(spec, *, live=False, model_config=None, output=ROOT / "runs"):
+def evolve(spec, *, model_config=None, output=ROOT / "runs"):
     initial = source(spec.initial, spec.task, spec.base)
     baseline = source(spec.baseline, spec.task, spec.base)
     for code in (initial, baseline):
         check_source(code, routing=spec.task == LB)
-    search = build_search(spec, live, model_config=model_config)
+    endpoint = load_model(model_config)
+    key = endpoint.credentials()
     folder = new_folder(output, spec.task)
     print(f"Evolution: {folder}", flush=True)
     sim = prepare(spec, folder)
@@ -26,7 +28,7 @@ def evolve(spec, *, live=False, model_config=None, output=ROOT / "runs"):
     dev = sim.execute(reference, "development", "baseline")
     sim.assess(dev, dev)
     save(folder / "reference.json", dev)
-    best = search.run(sim, spec, initial)
+    best = adrs(sim, spec, initial, endpoint=endpoint, key=key)
     winner = best["source"]
     (folder / "frozen.cc").write_text(winner, encoding="utf8")
 

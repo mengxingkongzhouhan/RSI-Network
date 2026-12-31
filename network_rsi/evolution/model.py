@@ -1,4 +1,4 @@
-"""Read one OpenAI-compatible endpoint for live evolution only."""
+"""Read the OpenAI-compatible endpoint used for evolution."""
 
 import getpass
 import os

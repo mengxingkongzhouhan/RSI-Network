@@ -1,4 +1,4 @@
-# Live requests only. Override with .local/model.yaml or --model-config PATH.
+# Evolution uses this model by default. Override with .local/model.yaml or --model-config PATH.
 # Use the environment variable name here, never the key itself.
 model: deepseek-flash
 api_base: https://api.deepseek.com

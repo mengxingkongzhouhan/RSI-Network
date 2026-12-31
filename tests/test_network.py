@@ -15,12 +15,10 @@ from network_rsi.core.paths import ROOT
 from network_rsi.core.specs import (
     experiment_from_dict,
     experiment_to_dict,
-    get_task,
     parse_experiment,
     source,
 )
 from network_rsi.evaluation.objectives import ub_composite
-from network_rsi.evolution.runner import evolve
 from network_rsi.executors import ub
 from network_rsi.executors.ub import UbPlugins
 from network_rsi.scenarios.network import prepare_network
@@ -76,10 +74,6 @@ class NetworkTests(unittest.TestCase):
         self.assertEqual(routes["4", "2"]["outPorts"], "2 3")
         self.assertEqual(routes["4", "2"]["metrics"], "3 3")
         self.assertNotIn(b"\r", (folder / "network_attribute.txt").read_bytes())
-        for spec in (cc, lb):
-            profile = get_task(spec.task)
-            initial = source(spec.initial, spec.task, self.root)
-            self.assertNotEqual(profile.offline_generator(initial)(0), initial)
 
     def test_swap_independent_files_and_rebuild_channels(self):
         self.network["topology"] = str(
@@ -211,31 +205,34 @@ class NetworkTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Rebuild"):
                 ub._run_case(case, plugins)
 
-    @unittest.skipUnless(
-        os.getenv("TEST_NS3") == "1" and os.getenv("TEST_ADRS") == "1",
-        "requires ns-3-UB and ADRS",
-    )
-    def test_evolution_and_replay_for_each_role(self):
+    @unittest.skipUnless(os.getenv("TEST_NS3") == "1", "requires ns-3-UB")
+    def test_replay_for_each_role(self):
         manifests = []
+        measurements = []
+        for case in [self.network, *self.network["cases"]]:
+            for field in ("topology", "traffic"):
+                if field in case:
+                    case[field] = str(EXAMPLE.parent / case[field])
         for task in ("congestion_control", "load_balancing"):
             self.config["task"] = task
+            path = self.root / f"{task}.yaml"
+            path.write_text(yaml.safe_dump(self.config), encoding="utf8")
             spec = parse_experiment(self.config, EXAMPLE.parent)
-            root, scores = evolve(spec, output=self.root / "runs")
-            self.assertEqual(read(root / "search.json")["responses"], 1)
-            self.assertIn("winner", scores["validation"])
+            root, summary = replay(experiment=path, output=self.root / "replays")
+            self.assertEqual(set(summary), {"development", "validation"})
+            self.assertEqual(
+                (root / "algorithm.cc").read_text(),
+                source(spec.initial, spec.task, spec.base),
+            )
             self.assertEqual(
                 (root / "fixed.cc").read_text(),
                 source(spec.fixed, spec.fixed_task, spec.base),
             )
             manifests.append(read(root / "manifest.json"))
-            restored, summary = replay(run=root, output=self.root / "replays")
-            self.assertEqual(read(restored / "manifest.json"), manifests[-1])
-            for split, data in summary.items():
-                self.assertEqual(data, scores["measurements"][split]["winner"])
+            measurements.append(summary)
             self.assertGreater(
-                read(restored / "observations.json")["development"][0][
-                    "multipath_calls"
-                ],
+                read(root / "observations.json")["development"][0]["multipath_calls"],
                 0,
             )
         self.assertEqual(*manifests)
+        self.assertEqual(*measurements)

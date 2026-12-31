@@ -51,13 +51,6 @@ class Task:
     seeds: dict[str, Path]
     evolution: EvolutionSpec
 
-    def offline_generator(self, initial):
-        alternatives = [p.read_text(encoding="utf8") for p in self.seeds.values()]
-        choices = [code for code in alternatives if code != initial]
-        if not choices:
-            raise ValueError("no distinct offline candidates available")
-        return lambda i: choices[i % len(choices)]
-
 
 @lru_cache
 def get_task(task):

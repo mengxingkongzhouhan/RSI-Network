@@ -6,15 +6,19 @@
 
 已部署的机器在仓库根目录运行。Linux 先执行 `source .venv/bin/activate`。Windows 可将 `python run.py` 替换成 `.\run.cmd`。
 
+**启动进化会调用配置好的模型，可能产生费用。** 只想测试仿真环境时，运行 `python -m replay`。
+
+模型配置按 `--model-config 路径`、`.local/model.yaml`、[model.yaml](model.yaml) 的顺序选取。将 API 密钥放入所选配置的 `api_key_env` 指定的环境变量。进化轮数由实验 YAML 中的 `evolution.iterations` 指定，支持 1–100 轮。
+
 ```bash
-# 默认用已有候选做一轮离线进化，验证完整流程
+# 默认进化负载均衡算法，运行一轮
 python run.py
 
 # 用现有 DCQCN 多场景数据进化拥塞控制
 python run.py --experiment experiments/ub_dcqcn_evolve.yaml
 
-# 使用模型产生新候选，可能产生费用
-python run.py --experiment experiments/network.yaml --live --iterations 20
+# 覆盖配置中的轮数
+python run.py --iterations 20
 ```
 
 默认使用 [experiments/network.yaml](experiments/network.yaml)。在这一份配置中切换 `task` 即可复用相同的拓扑和流量。详见[配置和指标](docs/shared-network.zh-CN.md)。
@@ -23,8 +27,6 @@ python run.py --experiment experiments/network.yaml --live --iterations 20
 |---|---|---|
 | `load_balancing` | `algorithm.lb` | `algorithm.cc` |
 | `congestion_control` | `algorithm.cc` | `algorithm.lb` |
-
-只有 `--live` 会调用模型。默认优先读取 `.local/model.yaml`，其次读取 [model.yaml](model.yaml)。可以用 `--model-config 路径` 指定配置。将 API 密钥放入 `api_key_env` 指定的环境变量。离线模式支持 1–3 轮，使用仓库中已有插件作为候选。在线模式支持 1–100 轮。
 
 搜索只使用开发集。选定算法后先保存源码，再与基准一起跑验证集。每次进化写入独立的 `runs/<时间戳>-<任务>/` 目录。
 
@@ -81,7 +83,6 @@ python -m venv .venv
 ```powershell
 .\.venv\Scripts\python.exe -m pip install cmake ninja
 .\.venv\Scripts\python.exe tools\build_ns3_ub.py --ns3-home "D:\code\ns-3-ub-main"
-.\run.cmd
 ```
 
 Windows 使用 Zig 编译 Linux 插件，QEMU 来宾执行仿真。两种平台都使用仓库内的 OpenEvolve 引擎。
@@ -90,8 +91,8 @@ Windows 使用 Zig 编译 Linux 插件，QEMU 来宾执行仿真。两种平台�
 
 ```bash
 python -m unittest discover -s tests -v
-# Linux 上额外运行两种任务的完整离线进化和回放
-TEST_NS3=1 TEST_ADRS=1 python -m unittest discover -s tests -v
+# Linux 上额外使用真实 ns-3-UB 回放两种任务
+TEST_NS3=1 python -m unittest discover -s tests -v
 ```
 
-Windows PowerShell 可先设置 `$env:TEST_NS3=1` 和 `$env:TEST_ADRS=1` 再运行测试。`output/` 是历史归档，运行时不依赖其中的文件。
+Windows PowerShell 可先设置 `$env:TEST_NS3=1` 再运行测试。测试套件不会向模型服务发送请求。`output/` 是历史归档，运行时不依赖其中的文件。
