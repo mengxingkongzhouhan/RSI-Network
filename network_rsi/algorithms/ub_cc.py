@@ -35,7 +35,7 @@ def check_source(source):
         if line.lstrip().startswith("#"):
             if line.strip() not in ALLOWED_INCLUDES:
                 raise InvalidCandidate(f"unsupported preprocessor directive: {line.strip()[:120]}")
-    if re.search(r"\\\\|\\x00|\\b(?:asm|_Pragma)\\b|__", source):
+    if re.search(r"\\|\x00|\b(?:asm|_Pragma)\b|__", source):
         raise InvalidCandidate("unsupported compiler escape, extension or double-underscore identifier")
     return source
 

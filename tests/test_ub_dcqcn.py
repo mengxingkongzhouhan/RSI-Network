@@ -80,6 +80,31 @@ class UbDcqcnTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "headers"):
             ub_cc.compile_plugin(source)
 
+    def test_guest_signal_exit_is_an_environment_failure_not_a_candidate_rejection(self):
+        from network_rsi.executors import ub as ub_exec
+
+        folder = Path(self.enterContext(TemporaryDirectory()))
+        case = folder / "case"
+        case.mkdir()
+        output = folder / "out"
+        detail = "RSI_UB_EXIT=139\nSegmentation fault\nRSI_UB_DONE\n"
+        with patch.object(ub_exec, "boot_text", return_value=(0, detail, b"")):
+            with self.assertRaises(RuntimeError) as raised:
+                ub_exec.run_ub_plugin(b"ELF", [dict(name="case", seed=1, path=case)], output)
+        self.assertNotIsInstance(raised.exception, InvalidCandidate)
+        self.assertIn("signal", str(raised.exception).lower())
+
+    def test_guest_ordinary_failure_is_still_a_candidate_error(self):
+        from network_rsi.executors import ub as ub_exec
+
+        folder = Path(self.enterContext(TemporaryDirectory()))
+        case = folder / "case"
+        case.mkdir()
+        detail = "RSI_UB_EXIT=1\nmake_cc failed\nRSI_UB_DONE\n"
+        with patch.object(ub_exec, "boot_text", return_value=(0, detail, b"")):
+            with self.assertRaises(InvalidCandidate):
+                ub_exec.run_ub_plugin(b"ELF", [dict(name="case", seed=1, path=case)], folder / "out")
+
     def test_task_timestamps_and_summaries_must_agree(self):
         first = dict(task_id=0, start_ps=500, finish_ps=1500, fct_ns=1.0)
         last = dict(task_id=1, start_ps=1000, finish_ps=4000, fct_ns=3.0)
@@ -123,6 +148,13 @@ class UbDcqcnTests(unittest.TestCase):
             algorithms.PARSERS["ub_cc"](source.replace('#include "ns3/ub-dcqcn.h"', '#include <fstream>'))
         with self.assertRaises(ValueError):
             algorithms.PARSERS["ub_cc"](source.replace("rsi_create_cc", "other_create"))
+
+    def test_source_filter_rejects_escapes_assembly_and_pragmas(self):
+        source = "int rsi_create_cc();\n"
+        for fragment in ("\\", 'asm("nop");', '_Pragma("once")', "\x00"):
+            with self.subTest(fragment=fragment):
+                with self.assertRaises(InvalidCandidate):
+                    ub_cc.check_source(source + fragment)
 
     def test_task_latency_ratio(self):
         baseline = [

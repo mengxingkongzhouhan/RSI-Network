@@ -237,7 +237,7 @@ class ExperimentTests(unittest.TestCase):
         )
         subprocess.run([sys.executable, "-c", script], check=True, cwd=ROOT)
 
-    def test_builtin_guest_retry_uses_identical_bytes_once(self):
+    def test_builtin_guest_segfault_is_recorded_but_not_retried(self):
         path = self.folder / "case"
         failure = RuntimeError("Linux VM failed (0): Segmentation fault")
 
@@ -248,13 +248,9 @@ class ExperimentTests(unittest.TestCase):
             patch.object(executors.moe, "replay", side_effect=send),
             patch.object(executors.simulator, "replay_moe", side_effect=failure) as backend,
         ):
-            with self.assertRaisesRegex(RuntimeError, "Segmentation fault"):
-                executors.simulate(path, None, self.folder)
-            self.assertEqual(backend.call_count, 2)
-            self.assertEqual(backend.call_args_list[0], backend.call_args_list[1])
-            self.assertTrue((path / "guest_failure.txt").exists())
-            backend.reset_mock()
-            backend.side_effect = RuntimeError("broken clock")
-            with self.assertRaisesRegex(RuntimeError, "broken clock"):
-                executors.simulate(path, None, self.folder)
+            with self.assertLogs(level="ERROR") as logs:
+                with self.assertRaisesRegex(RuntimeError, "Segmentation fault"):
+                    executors.simulate(path, None, self.folder)
             self.assertEqual(backend.call_count, 1)
+            self.assertIn("without retry", "\n".join(logs.output))
+            self.assertTrue((path / "guest_failure.txt").exists())

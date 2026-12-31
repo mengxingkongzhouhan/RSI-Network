@@ -2,6 +2,7 @@
 
 import csv
 import json
+import re
 import time
 from pathlib import Path
 
@@ -59,8 +60,14 @@ def _run_case(case, artifact: bytes | None) -> tuple[dict, float]:
     if code or "RSI_UB_DONE" not in output:
         raise RuntimeError(f"UB guest failed ({code}): {output[-1200:]} {stderr[-300:]!r}")
     marker = "RSI_UB_EXIT="
-    if marker not in output or "RSI_UB_EXIT=0" not in output:
+    exit_match = re.search(r"(?m)^RSI_UB_EXIT=(\d+)\s*$", output)
+    exit_code = int(exit_match.group(1)) if exit_match else None
+    if marker not in output or exit_code != 0:
         detail = output[output.find("RSI_UB_EXIT="):][-1600:] if marker in output else output[-1200:]
+        if exit_code is not None and exit_code >= 128:
+            raise RuntimeError(
+                f"UB guest terminated by signal {exit_code - 128}: " + detail
+            )
         raise InvalidCandidate("UB simulation failed: " + detail)
     tasks = []
     for line in output.splitlines():

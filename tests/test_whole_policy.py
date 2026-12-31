@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -109,6 +110,20 @@ class WholePolicyTests(unittest.TestCase):
             self.assertTrue(self.evaluate(self.source)["valid"])
             self.assertEqual(run.call_count,2)
             self.assertFalse(set(run.call_args.args[0]).intersection(scenarios.cases(self.root,"validation")))
+
+    def test_compiler_crash_is_distinct_from_source_error(self):
+        self.enterContext(patch.object(cc, "check_environment"))
+        self.enterContext(patch.object(cc, "BUILD", self.root))
+        for returncode, error in ((-9, RuntimeError), (0xC0000005, RuntimeError),
+                                   (1, cc.Rejected)):
+            result = subprocess.CompletedProcess(
+                [], returncode, stdout=b"", stderr=b"candidate.inc:1: error"
+            )
+            with self.subTest(returncode=returncode), patch.object(
+                cc.subprocess, "run", return_value=result
+            ):
+                with self.assertRaises(error):
+                    cc.compile_policy(cc.seed())
 
     @unittest.skipUnless(os.getenv("TEST_NS3")=="1" and engine()==VM,"requires isolated ns-3")
     def test_seed_replay_and_invalid_controller(self):

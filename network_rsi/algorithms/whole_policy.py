@@ -70,6 +70,10 @@ def compile_policy(source, *, routing=False, rdma=False):
                 message = (
                     p.stderr.decode("utf8", "replace").replace(str(work), "").replace(str(BUILD), "")
                 )
+                if p.returncode != 1:
+                    raise RuntimeError(
+                        f"C++ compiler exited abnormally ({p.returncode}): {message[:800]}"
+                    )
                 raise Rejected("C++ build failed: " + message[:800])
 
         cc(

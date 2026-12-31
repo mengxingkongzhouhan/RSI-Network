@@ -50,16 +50,16 @@ def simulate(path, policy, output):
             try:
                 return simulator.replay_moe(data)
             except RuntimeError as exc:
-                # Only repeat a failed built-in guest job. Never reuse partial JSON,
-                # repeat a generated program, or send a second model request.
+                # Record the failed guest job, but never retry or reuse partial JSON:
+                # a guest SIGSEGV is an infrastructure failure, not a candidate score.
                 if not str(exc).startswith("Linux VM failed") or "Segmentation fault" not in str(
                     exc
                 ):
                     raise
                 target.mkdir(parents=True, exist_ok=True)
                 (target / "guest_failure.txt").write_text(str(exc), encoding="utf8")
-                logging.warning("Guest crashed on %s, retrying once in a new VM", path.name)
-                return simulator.replay_moe(data)
+                logging.error("Guest crashed on %s; aborting without retry", path.name)
+                raise
     else:
         raise TypeError("expected a router, compiled controller or None")
 
