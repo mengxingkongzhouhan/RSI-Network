@@ -4,7 +4,7 @@
 
 ## 进化
 
-每次启动进化都必须指定实验文件 `--experiment` 和进化轮数 `--iterations`（1–100 的整数）。缺少任一参数会直接退出。请在仓库根目录运行，Linux 先执行 `source .venv/bin/activate`。
+每次启动进化都必须指定实验文件 `--experiment` 和进化轮数 `--iterations`（正整数）。缺少任一参数会直接退出。请在仓库根目录运行，Linux 先执行 `source .venv/bin/activate`。
 
 **启动进化会调用配置好的模型，可能产生费用。** 只想测试仿真环境时，运行 `python -m replay`。
 

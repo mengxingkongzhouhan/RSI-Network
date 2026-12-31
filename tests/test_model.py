@@ -94,6 +94,18 @@ class ModelTests(unittest.TestCase):
             run.main()
         return driver.call_args.kwargs["config"]
 
+    def test_cli_passes_positive_iteration_counts_without_capping(self):
+        self.write(self.local, api_key_env=None)
+        for rounds in (1, 101, 1000, 10001):
+            with self.subTest(rounds=rounds):
+                config = self.cli_config(
+                    "--experiment",
+                    "experiments/ub_lb_evolve.yaml",
+                    "--iterations",
+                    str(rounds),
+                )
+                self.assertEqual(config.max_iterations, rounds)
+
     def test_cli_uses_local_model_for_requested_rounds(self):
         self.write(self.local, name="local-model", api_key_env=None)
         config = self.cli_config(

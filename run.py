@@ -18,7 +18,7 @@ def main():
         "--iterations",
         type=int,
         required=True,
-        help="number of evolution rounds (1-100)",
+        help="number of evolution rounds (positive integer)",
     )
     parser.add_argument("--model-config", type=Path, help="override the model YAML")
     args = parser.parse_args()

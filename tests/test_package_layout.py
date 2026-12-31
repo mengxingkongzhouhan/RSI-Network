@@ -28,7 +28,7 @@ class EntrypointTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stderr)
                 for flag in missing:
                     self.assertIn(flag, result.stderr.splitlines()[-1])
-        for value in ("0", "-1", "101", "1.5"):
+        for value in ("0", "-1", "1.5", "abc"):
             with self.subTest(value=value):
                 result = self.cli("run.py", *experiment, "--iterations", value)
                 self.assertEqual(result.returncode, 2, result.stderr)

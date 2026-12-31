@@ -137,10 +137,8 @@ def parse_search(data: dict | None) -> SearchSpec:
         ),
     )
     iterations = data.get("iterations")
-    if iterations is not None and (
-        type(iterations) is not int or not 1 <= iterations <= 100
-    ):
-        raise ValueError("--iterations must be an integer in [1, 100]")
+    if iterations is not None and (type(iterations) is not int or iterations < 1):
+        raise ValueError("--iterations must be a positive integer")
     islands = data.get("islands", 1)
     interval = data.get("migration_interval", 50)
     diff = data.get("diff_based_evolution", False)
