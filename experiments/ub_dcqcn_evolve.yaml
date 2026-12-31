@@ -1,16 +1,64 @@
-mode: evolve
-task: ub.dcqcn.v1
+task: congestion_control
 algorithm:
-  initial: dcqcn
+  cc: dcqcn
+  lb: ecmp
   baseline: dcqcn
-scenario:
-  type: ub_case
-  spec: ../network_rsi/scenarios/ub.json
-environment: ns3_ub
-evaluation: ub_task_latency
+network:
+  topology: ../network_rsi/scenarios/ub_cases/dcqcn_congested
+  traffic: ../network_rsi/scenarios/ub_cases/dcqcn_congested/traffic.csv
+  stop_ms: 20
+  cases:
+  - name: dcqcn-congested-dev
+    split: development
+    seed: 1
+  - name: dcqcn-congested-dev-3
+    split: development
+    seed: 3
+  - name: dcqcn-sustained4-val-31
+    split: validation
+    seed: 31
+    stop_ms: 40
+    topology: ../network_rsi/scenarios/ub_cases/dcqcn_sustained4
+    traffic: ../network_rsi/scenarios/ub_cases/dcqcn_sustained4/traffic.csv
+  - name: dcqcn-sustained4-val-32
+    split: validation
+    seed: 32
+    stop_ms: 40
+    topology: ../network_rsi/scenarios/ub_cases/dcqcn_sustained4
+    traffic: ../network_rsi/scenarios/ub_cases/dcqcn_sustained4/traffic.csv
+  - name: dcqcn-incast4-val-41
+    split: validation
+    seed: 41
+    topology: ../network_rsi/scenarios/ub_cases/dcqcn_incast4
+    traffic: ../network_rsi/scenarios/ub_cases/dcqcn_incast4/traffic.csv
+  - name: dcqcn-incast4-val-42
+    split: validation
+    seed: 42
+    topology: ../network_rsi/scenarios/ub_cases/dcqcn_incast4
+    traffic: ../network_rsi/scenarios/ub_cases/dcqcn_incast4/traffic.csv
+  - name: dcqcn-mixed8-val-81
+    split: validation
+    seed: 81
+    topology: ../network_rsi/scenarios/ub_cases/dcqcn_mixed8
+    traffic: ../network_rsi/scenarios/ub_cases/dcqcn_mixed8/traffic.csv
+  - name: dcqcn-mixed8-val-82
+    split: validation
+    seed: 82
+    topology: ../network_rsi/scenarios/ub_cases/dcqcn_mixed8
+    traffic: ../network_rsi/scenarios/ub_cases/dcqcn_mixed8/traffic.csv
+  - name: dcqcn-burst16-val-161
+    split: validation
+    seed: 161
+    topology: ../network_rsi/scenarios/ub_cases/dcqcn_burst16
+    traffic: ../network_rsi/scenarios/ub_cases/dcqcn_burst16/traffic.csv
+  - name: dcqcn-burst16-val-162
+    split: validation
+    seed: 162
+    topology: ../network_rsi/scenarios/ub_cases/dcqcn_burst16
+    traffic: ../network_rsi/scenarios/ub_cases/dcqcn_burst16/traffic.csv
+evaluation:
+  metrics:
+  - mean_fct
 evolution:
-  engine: adrs
-  cpp_dedup: parameters
   iterations: 1
-  islands: 1
-  migration_interval: 5
+  cpp_dedup: parameters

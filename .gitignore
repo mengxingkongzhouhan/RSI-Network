@@ -1,6 +1,7 @@
 .local/
 .venv/
 runs/
+replays/
 tmp/
 .env
 __pycache__/

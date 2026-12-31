@@ -1,23 +1,10 @@
 """Deterministic, zero-cost responses for the ADRS HTTP adapter. No LLM."""
+
 import json
 import os
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
-
-from network_rsi.core.paths import ALGORITHM_DIR
-
-
-def example(i):
-    expr = [
-        "cap_a / (cap_a + cap_b)",
-        "a / max(0.001, a + b)",
-        "min(1, max(0, (a - b + offered) / (2 * offered)))",
-    ][i % 3]
-    body = "" if i % 3 == 0 else (
-        "    a = max(0, cap_a - bg_a)\n    b = max(0, cap_b - bg_b)\n")
-    return (ALGORITHM_DIR / "initial_program.py").read_text().replace(
-        "    return 0.5", body + "    return " + expr)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -34,11 +21,20 @@ class Handler(BaseHTTPRequestHandler):
             parent = text.split("# Current Program\n```cpp\n")[-1].split("\n```")[0]
             code = f"<<<<<<< SEARCH\n{parent.rstrip()}\n=======\n{code.rstrip()}\n>>>>>>> REPLACE"
         self.server.index += 1
-        body = json.dumps({"choices":[{"index":0, "finish_reason":"stop",
-                            "message":{"role":"assistant","content":code}}]}).encode()
+        body = json.dumps(
+            {
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": code},
+                    }
+                ]
+            }
+        ).encode()
         self.send_response(200)
-        self.send_header("Content-Type","application/json")
-        self.send_header("Content-Length",str(len(body)))
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
@@ -47,9 +43,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def local_api(generator=example, *, diff=False):
+def local_api(generator, *, diff=False):
     os.environ["NO_PROXY"] = "127.0.0.1,localhost"
-    with HTTPServer(("127.0.0.1",0), Handler) as server:
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
         server.index = 0
         server.generator = generator
         server.diff = diff

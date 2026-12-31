@@ -2,8 +2,6 @@
 
 import csv
 import os
-import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,20 +10,21 @@ from unittest.mock import patch
 import yaml
 
 from network_rsi import native
-from network_rsi.builders import UbPlugins
 from network_rsi.core import read
-from network_rsi.core.catalog import CATALOG
 from network_rsi.core.paths import ROOT
-from network_rsi.core.runner import ExperimentRunner
 from network_rsi.core.specs import (
     experiment_from_dict,
     experiment_to_dict,
     get_task,
     parse_experiment,
+    source,
 )
-from network_rsi.evaluation import rescore
 from network_rsi.evaluation.objectives import ub_composite
+from network_rsi.evolution.runner import evolve
 from network_rsi.executors import ub
+from network_rsi.executors.ub import UbPlugins
+from network_rsi.scenarios.network import prepare_network
+from replay.runner import replay
 
 EXAMPLE = ROOT / "experiments/network.yaml"
 
@@ -40,8 +39,7 @@ class NetworkTests(unittest.TestCase):
         spec = parse_experiment(self.config, EXAMPLE.parent)
         self.assertEqual(experiment_from_dict(experiment_to_dict(spec)), spec)
         folder = self.root / name
-        exp = CATALOG.experiment(folder, spec)
-        manifest = exp.scenario.prepare(spec.scenario.path, folder)
+        manifest = prepare_network(spec.base, folder, network=spec.network)
         return spec, manifest, folder / "inputs/parallel"
 
     def test_example_references_independent_files_for_both_splits(self):
@@ -79,8 +77,8 @@ class NetworkTests(unittest.TestCase):
         self.assertEqual(routes["4", "2"]["metrics"], "3 3")
         self.assertNotIn(b"\r", (folder / "network_attribute.txt").read_bytes())
         for spec in (cc, lb):
-            profile = get_task(spec.task).evolution
-            initial = CATALOG.source(spec.initial, spec.task, self.root)
+            profile = get_task(spec.task)
+            initial = source(spec.initial, spec.task, self.root)
             self.assertNotEqual(profile.offline_generator(initial)(0), initial)
 
     def test_swap_independent_files_and_rebuild_channels(self):
@@ -106,11 +104,7 @@ class NetworkTests(unittest.TestCase):
         (self.root / "links.yaml").write_text(
             "hosts: 4\nlinks: [[0,4],[1,4],[2,5],[3,5],[4,5],[4,5]]\nbandwidth: 100Gbps\n"
         )
-        (self.root / "flows.yaml").write_text("- {src: 1, dst: 2, bytes: 1000}\n")
-        self.network.update(
-            topology=str(self.root / "links.yaml"),
-            traffic=str(self.root / "flows.yaml"),
-        )
+        self.network["topology"] = str(self.root / "links.yaml")
         _, _, folder = self.prepare()
         self.assertIn("4,2,0,2 3,2 2", (folder / "routing_table.csv").read_text())
         self.assertIn(
@@ -118,13 +112,19 @@ class NetworkTests(unittest.TestCase):
         )
 
     def test_invalid_compositions_fail_before_simulation(self):
-        self.network["traffic"] = [{"src": 0, "dst": 5, "bytes": 1000}]
+        self.network["traffic"] = [{"src": 0, "dst": 2, "bytes": 100}]
+        with self.assertRaisesRegex(ValueError, "existing traffic CSV"):
+            self.prepare("inline")
+        traffic = self.root / "bad.csv"
+        traffic.write_text(
+            "taskId,sourceNode,destNode,dataSize(Byte),priority,delay\n0,0,5,500,7,0ns\n"
+        )
+        self.network["traffic"] = str(traffic)
         with self.assertRaisesRegex(ValueError, "unreachable"):
             self.prepare("invalid")
-        self.network["topology"] = {
-            "hosts": 4,
-            "links": [[0, 4], [1, 4], [2, 5], [3, 5]],
-        }
+        links = self.root / "links.yaml"
+        links.write_text("hosts: 4\nlinks: [[0,4],[1,4],[2,5],[3,5]]\n")
+        self.network["topology"] = str(links)
         with self.assertRaisesRegex(ValueError, "disconnected"):
             self.prepare("disconnected")
         self.network["cases"][1]["seed"] = 1
@@ -211,89 +211,31 @@ class NetworkTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Rebuild"):
                 ub._run_case(case, plugins)
 
-    def test_rescore_only_reads_evaluation_config(self):
-        from network_rsi.core import save
-
-        row = dict(
-            name="test",
-            seed=1,
-            completed=1,
-            total_tasks=1,
-            mean_ns=2,
-            max_ns=2,
-            tasks=[dict(task_id=0, payload_bytes=100, start_ps=0, finish_ps=2000)],
-        )
-        save(
-            self.root / "observations.json",
-            dict(
-                version=1,
-                objective="ub_task_latency",
-                observation_format="ub_tasks",
-                reference="initial",
-                programs={"initial": "sha"},
-                manifest={
-                    "splits": {
-                        "development": [["test", 1]],
-                        "validation": [["test", 2]],
-                    }
-                },
-                observations={
-                    "initial": {"development": [row], "validation": [dict(row, seed=2)]}
-                },
-            ),
-        )
-        cfg = self.root / "score.yaml"
-        cfg.write_text(
-            "network: unavailable\nevaluation:\n  metrics: [max_fct, throughput]\n"
-        )
-        subprocess.run(
-            [
-                sys.executable,
-                ROOT / "run.py",
-                "--rescore",
-                self.root,
-                "--evaluation-config",
-                cfg,
-            ],
-            check=True,
-            capture_output=True,
-        )
-        result = read(self.root / "rescore-ub_composite.json")
-        self.assertEqual(
-            result["measurements"]["development"]["initial"]["test"],
-            dict(max_fct=2, throughput=400),
-        )
-        self.assertEqual(
-            read(self.root / "observations.json")["objective"], "ub_task_latency"
-        )
-
-    @unittest.skipUnless(os.getenv("TEST_NS3") == "1", "requires ns-3-UB")
-    def test_real_policy_pairs_identical_inputs_and_rescore(self):
-        manifests = []
-        for task in ("load_balancing", "congestion_control"):
-            self.config.update(task=task, mode="compare")
-            spec = parse_experiment(self.config, EXAMPLE.parent)
-            root, scores = ExperimentRunner(root=self.root).run(spec)
-            archive = read(root / "observations.json")
-            self.assertEqual(rescore(archive), scores)
-            self.assertTrue((root / "fixed.cc").is_file())
-            manifests.append(archive["manifest"])
-            for label in ("baseline", "initial"):
-                row = archive["observations"][label]["development"][0]
-                self.assertGreater(row["multipath_calls"], 0)
-        self.assertEqual(*manifests)
-
     @unittest.skipUnless(
         os.getenv("TEST_NS3") == "1" and os.getenv("TEST_ADRS") == "1",
         "requires ns-3-UB and ADRS",
     )
-    def test_offline_search_via_library_preserves_fixed_policy(self):
-        self.config.update(task="congestion_control", mode="evolve")
-        spec = parse_experiment(self.config, EXAMPLE.parent)
-        root, scores = ExperimentRunner(root=self.root).run(spec)
-        self.assertEqual(read(root / "search.json")["responses"], 1)
-        self.assertIn("winner", scores["validation"])
-        self.assertEqual(
-            (root / "fixed.cc").read_text(encoding="utf8"),
-            CATALOG.source("least_queue", "ub.lb.v1", EXAMPLE.parent),
-        )
+    def test_evolution_and_replay_for_each_role(self):
+        manifests = []
+        for task in ("congestion_control", "load_balancing"):
+            self.config["task"] = task
+            spec = parse_experiment(self.config, EXAMPLE.parent)
+            root, scores = evolve(spec, output=self.root / "runs")
+            self.assertEqual(read(root / "search.json")["responses"], 1)
+            self.assertIn("winner", scores["validation"])
+            self.assertEqual(
+                (root / "fixed.cc").read_text(),
+                source(spec.fixed, spec.fixed_task, spec.base),
+            )
+            manifests.append(read(root / "manifest.json"))
+            restored, summary = replay(run=root, output=self.root / "replays")
+            self.assertEqual(read(restored / "manifest.json"), manifests[-1])
+            for split, data in summary.items():
+                self.assertEqual(data, scores["measurements"][split]["winner"])
+            self.assertGreater(
+                read(restored / "observations.json")["development"][0][
+                    "multipath_calls"
+                ],
+                0,
+            )
+        self.assertEqual(*manifests)

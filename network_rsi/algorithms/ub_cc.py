@@ -1,4 +1,4 @@
-"""Validation and compilation of ns-3-UB congestion-control replacement plugins."""
+"""Validation and compilation of ns-3-UB congestion control and routing plugins."""
 
 import json
 import re
@@ -50,7 +50,7 @@ def compile_plugin(source, *, routing=False):
     if native.ENABLED:
         if any(not (native.INCLUDE / header).is_file() for header in UB_HEADERS):
             raise RuntimeError("Missing ns-3-UB headers. Run bash tools/setup_linux.sh first.")
-        return native.compile_source(source, "plugin", InvalidCandidate, [
+        return native.compile_source(source, InvalidCandidate, [
             "-std=c++20", "-DNS3_BUILD_PROFILE_RELEASE", "-DNDEBUG", "-D__LINUX__",
             "-fPIC", "-shared", "-I", str(native.INCLUDE), "-Wl,-z,defs",
             *(str(native.library(name)) for name in ("unified-bus", "network", "core")),

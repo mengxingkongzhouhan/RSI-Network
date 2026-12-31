@@ -4,13 +4,12 @@ import csv
 import re
 import shutil
 from collections import defaultdict, deque
+from hashlib import file_digest
 from pathlib import Path
 
 import yaml
 
-from network_rsi.core import SPLITS, save
-from network_rsi.scenarios.catalog import manifest
-from network_rsi.scenarios.ub import check_cases
+from network_rsi.core import SPLITS, read, save
 
 DEFAULT_ATTRS = Path(__file__).parent / "ub_cases/dcqcn_congested/network_attribute.txt"
 DEFAULT_CASES = [
@@ -67,20 +66,19 @@ def _routes(graph, hosts):
 
 def _topology(base, target, topology, attributes):
     rate = None
-    if topology is None:
-        raise ValueError("missing topology")
-    if isinstance(topology, str):
-        path = base / topology
-        if path.is_dir():
-            for name in ("node.csv", "topology.csv", "routing_table.csv"):
-                _copy_text(path / name, target / name)
-            if attributes is None and (path / "network_attribute.txt").is_file():
-                attributes = path / "network_attribute.txt"
-            topology = None
-        else:
-            topology = yaml.safe_load(path.read_text(encoding="utf-8-sig"))
-            if not isinstance(topology, dict):
-                raise ValueError("expected a topology mapping")
+    if not isinstance(topology, str) or not topology:
+        raise ValueError("network.topology must point to a YAML file or UB directory")
+    path = base / topology
+    if path.is_dir():
+        for name in ("node.csv", "topology.csv", "routing_table.csv"):
+            _copy_text(path / name, target / name)
+        if attributes is None and (path / "network_attribute.txt").is_file():
+            attributes = path / "network_attribute.txt"
+        topology = None
+    else:
+        topology = yaml.safe_load(path.read_text(encoding="utf-8-sig"))
+        if not isinstance(topology, dict):
+            raise ValueError("expected a topology mapping")
     if topology is not None:
         if not isinstance(topology, dict) or set(topology) - {
             "hosts",
@@ -164,43 +162,9 @@ def _copy_text(source, destination):
 
 def _traffic(base, target, traffic):
     path = target / "traffic.csv"
-    if isinstance(traffic, str):
-        source = base / traffic
-        if source.suffix.lower() == ".csv":
-            _copy_text(source, path)
-        else:
-            traffic = yaml.safe_load(source.read_text(encoding="utf-8-sig"))
-    if not path.exists():
-        if not isinstance(traffic, list) or not traffic:
-            raise ValueError("traffic requires flows or a traffic CSV")
-        rows = []
-        for i, flow in enumerate(traffic):
-            if (
-                not isinstance(flow, dict)
-                or not {"src", "dst", "bytes"} <= flow.keys()
-                or set(flow) - {"src", "dst", "bytes", "start", "priority"}
-            ):
-                raise ValueError(
-                    "expected flow with src, dst, bytes, optional start and priority"
-                )
-            rows.append(
-                (
-                    i,
-                    flow["src"],
-                    flow["dst"],
-                    flow["bytes"],
-                    "URMA_WRITE",
-                    flow.get("priority", 7),
-                    flow.get("start", "0ns"),
-                    0,
-                    "",
-                )
-            )
-        _write(
-            path,
-            "taskId,sourceNode,destNode,dataSize(Byte),opType,priority,delay,phaseId,dependOnPhases",
-            rows,
-        )
+    if not isinstance(traffic, str) or Path(traffic).suffix.lower() != ".csv":
+        raise ValueError("network.traffic must point to an existing traffic CSV")
+    _copy_text(base / traffic, path)
 
     hosts = {
         i
@@ -286,3 +250,62 @@ def prepare_network(base, folder, *, network):
         files.extend(sorted(target.iterdir()))
     save(files[0], spec)
     return manifest(folder, ids, files)
+
+
+def check_cases(spec):
+    cases = spec.get("cases")
+    if not isinstance(cases, list) or not cases:
+        raise ValueError("UB scenario needs a nonempty cases list")
+    names = set()
+    by_split = {split: [] for split in SPLITS}
+    for case in cases:
+        name = case.get("name")
+        split = case.get("split")
+        seed = case.get("seed")
+        directory = case.get("dir")
+        if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name):
+            raise ValueError("invalid UB case name")
+        if name in names:
+            raise ValueError(f"duplicate UB case name: {name}")
+        if split not in by_split:
+            raise ValueError(f"invalid UB case split: {split}")
+        if type(seed) is not int or seed < 0:
+            raise ValueError("UB case seed must be a nonnegative integer")
+        if not isinstance(directory, str) or not directory:
+            raise ValueError("UB case needs a dir")
+        if type(case.get("stop_ms", 5)) is not int or case.get("stop_ms", 5) <= 0:
+            raise ValueError("UB case stop_ms must be positive")
+        names.add(name)
+        by_split[split].append((name, seed))
+    for split, items in by_split.items():
+        if not items:
+            raise ValueError(f"UB scenario has no {split} cases")
+    dev_seeds = {seed for _, seed in by_split["development"]}
+    val_seeds = {seed for _, seed in by_split["validation"]}
+    if dev_seeds & val_seeds:
+        raise ValueError("UB development and validation seeds must be disjoint")
+    return cases
+
+
+def cases_ub(folder, split):
+    spec = read(folder / "ub.json")
+    return [
+        {
+            "name": case["name"],
+            "seed": case["seed"],
+            "path": folder / "inputs" / case["name"],
+            "stop_ms": case.get("stop_ms", 5),
+        }
+        for case in spec["cases"]
+        if case["split"] == split
+    ]
+
+
+def manifest(folder, ids, files):
+    hashes = {}
+    for path in files:
+        with path.open("rb") as stream:
+            hashes[path.relative_to(folder).as_posix()] = file_digest(
+                stream, "sha256"
+            ).hexdigest()
+    return dict(splits=ids, sha256=hashes)

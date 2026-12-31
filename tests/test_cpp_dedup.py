@@ -1,21 +1,28 @@
 """C++ development searches separate new structures from numeric tuning."""
 
 import os
-from dataclasses import replace
+import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import patch
 
 import yaml
 
-from network_rsi import algorithms
+from network_rsi.algorithms.cpp_fingerprint import fingerprints
 from network_rsi.core import read, save
-from network_rsi.core.catalog import CATALOG
 from network_rsi.core.paths import ROOT
-from network_rsi.core.specs import experiment_to_dict, get_task, parse_experiment
+from network_rsi.core.specs import (
+    experiment_to_dict,
+    get_task,
+    parse_experiment,
+    source,
+)
 from network_rsi.evolution.adrs_callback import evaluate
 from network_rsi.evolution.search import configure
+
+
+def structure(code):
+    return fingerprints(code)[0]
 
 
 class CppDedupTests(unittest.TestCase):
@@ -23,7 +30,7 @@ class CppDedupTests(unittest.TestCase):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.base = ROOT / "experiments"
         self.config = yaml.safe_load((self.base / "ub_dcqcn_evolve.yaml").read_text())
-        self.seed = CATALOG.source("dcqcn", "ub.dcqcn.v1", ROOT)
+        self.seed = source("dcqcn", "ub.dcqcn.v1", ROOT)
 
     def test_renaming_classes_locals_and_parameters_preserves_structure(self):
         renamed = (
@@ -32,11 +39,13 @@ class CppDedupTests(unittest.TestCase):
             .replace("nodeType", "kind")
             .replace("object", "instance")
         )
-        self.assertEqual(algorithms.structure(self.seed), algorithms.structure(renamed))
-        code = "struct Policy { int f(int a) { int k=a; { int i=k; k=i+1; } return k; } };"
+        self.assertEqual(structure(self.seed), structure(renamed))
+        code = (
+            "struct Policy { int f(int a) { int k=a; { int i=k; k=i+1; } return k; } };"
+        )
         self.assertEqual(
-            algorithms.structure(code),
-            algorithms.structure(
+            structure(code),
+            structure(
                 code.replace(" k", " z")
                 .replace("=k", "=z")
                 .replace("int i", "int j")
@@ -56,14 +65,14 @@ class CppDedupTests(unittest.TestCase):
             with self.subTest(a=a, b=b):
                 prefix = "struct Policy { auto f(int a,int b) { return "
                 self.assertNotEqual(
-                    algorithms.structure(prefix + a + "; } };"),
-                    algorithms.structure(prefix + b + "; } };"),
+                    structure(prefix + a + "; } };"),
+                    structure(prefix + b + "; } };"),
                 )
 
     def test_tuning_ignores_equivalent_decimal_spellings_and_spacing(self):
         def key(value):
             code = "struct Policy { double f() { return " + value + "; } };"
-            return algorithms.controller(code).metadata["parameter_fingerprint"]
+            return fingerprints(code)[1]
 
         self.assertEqual(key("-0.000020"), key("- 2e-5"))
         self.assertNotEqual(key("2e-5"), key("2.01e-5"))
@@ -73,7 +82,7 @@ class CppDedupTests(unittest.TestCase):
 
     def test_renaming_constructors_and_destructors_is_cosmetic(self):
         a = "struct Helper { Helper(){} ~Helper(){} }; struct Policy { Helper h; };"
-        self.assertEqual(algorithms.structure(a), algorithms.structure(a.replace("Helper", "Aux")))
+        self.assertEqual(structure(a), structure(a.replace("Helper", "Aux")))
 
     def test_bad_mode_is_rejected(self):
         self.config["evolution"]["cpp_dedup"] = "typo"
@@ -87,8 +96,12 @@ class CppDedupTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, RSI_RUN=str(self.root)))
         trial = self.root / "proposal.cc"
         profile = get_task(spec.task).evolution
-        configure(self.root, 1, "offline", profile, 1, 5, cpp_dedup=spec.search.cpp_dedup)
-        self.assertIn("Numeric tuning is allowed", (self.root / "prompt.txt").read_text())
+        configure(
+            self.root, 1, "offline", profile, 1, 5, cpp_dedup=spec.search.cpp_dedup
+        )
+        self.assertIn(
+            "Numeric tuning is allowed", (self.root / "prompt.txt").read_text()
+        )
         row = dict(
             name="dev",
             seed=1,
@@ -98,23 +111,28 @@ class CppDedupTests(unittest.TestCase):
             tasks=[dict(task_id=0, start_ps=0, finish_ps=2000)],
         )
         save(self.root / "reference.json", [row])
-        env = CATALOG.environment(spec.environment, spec.task)
         calls = []
 
         def run(binary, cases, target):
             calls.append(target)
             return [row], {}
 
+        self.enterContext(patch("network_rsi.core.experiment.run_ub_plugin", run))
         self.enterContext(
-            patch.dict(CATALOG.adapters, {(spec.environment, spec.task): replace(env, run=run)})
+            patch("network_rsi.core.experiment.compile_plugin", return_value=b"ELF")
         )
-        self.enterContext(patch("network_rsi.algorithms.ub_cc.compile_plugin", return_value=b"ELF"))
+        (self.root / "fixed.cc").write_text(
+            source(spec.fixed, spec.fixed_task, spec.base)
+        )
+        save(self.root / "manifest.json", {"splits": {"development": [["dev", 1]]}})
         save(
             self.root / "ub.json",
             {"cases": [dict(name="dev", seed=1, split="development", dir="case")]},
         )
         (self.root / "baseline.cc").write_text(self.seed)
-        child = self.seed.replace("using ns3::UbHost", "double gain = 0.2;\n    using ns3::UbHost")
+        child = self.seed.replace(
+            "using ns3::UbHost", "double gain = 0.2;\n    using ns3::UbHost"
+        )
         tuned = child.replace("0.2", "0.4")
         for code, valid in (
             (self.seed, 1),

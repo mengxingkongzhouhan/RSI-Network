@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import yaml
 
-from network_rsi.core.specs import load_preset, parse_experiment
+from network_rsi.core.specs import load_experiment
 from network_rsi.evolution import model, search
 
 
@@ -31,7 +31,12 @@ class ModelTests(unittest.TestCase):
         return path
 
     def test_config_precedence_and_no_cross_provider_inheritance(self):
-        self.write(self.default, name="default", extra_body={"opt": True}, api_key_env="OLD_KEY")
+        self.write(
+            self.default,
+            name="default",
+            extra_body={"opt": True},
+            api_key_env="OLD_KEY",
+        )
         self.assertEqual(model.load_model().model, "default")
         self.write(self.local, name="local", api_key_env=None)
         local = model.load_model()
@@ -62,19 +67,19 @@ class ModelTests(unittest.TestCase):
             patch.object(search, "load_model", side_effect=AssertionError),
             patch("getpass.getpass", side_effect=AssertionError),
         ):
-            cfg, base = load_preset("two-path", iterations=1)
-            engine = search.build_search(parse_experiment(cfg, base), False, None)
+            engine = search.build_search(load_experiment(), False, None)
             self.assertIsNone(engine.endpoint)
 
     def test_live_worker_receives_config_and_archive_omits_token(self):
         from openevolve.config import LLMModelConfig
         from openevolve.llm.openai import OpenAILLM
 
-        cfg, base = load_preset("two-path", iterations=1)
-        spec = parse_experiment(cfg, base)
-        exp = SimpleNamespace(folder=self.root, algorithm=SimpleNamespace(suffix=".py"))
+        spec = load_experiment()
+        exp = SimpleNamespace(folder=self.root)
         options = {"custom_option": {"enabled": True}}
-        path = self.write(self.local, api_key_env="TEST_MODEL_TOKEN", extra_body=options)
+        path = self.write(
+            self.local, api_key_env="TEST_MODEL_TOKEN", extra_body=options
+        )
         with patch.dict(os.environ, TEST_MODEL_TOKEN="synthetic-token"):
             engine = search.build_search(spec, True, None, model_config=path)
 

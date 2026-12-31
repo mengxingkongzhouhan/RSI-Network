@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install RSI-Network in this checkout, build native ns-3-UB and test both simulators.
+# Install RSI-Network in this checkout, build native ns-3-UB and replay the bundled CSV fixtures.
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
 umask 077
@@ -45,7 +45,5 @@ python -c 'import sys; sys.exit(0 if (3,11) <= sys.version_info[:2] <= (3,13) el
 python -m pip install -r requirements.txt
 python -m pip check
 python tools/build_native.py --jobs "${JOBS:-4}"
-python run.py --topology
-python run.py --experiment experiments/ub_dcqcn_smoke.yaml
-python run.py --experiment experiments/network.yaml --mode run
+python -m replay
 echo "NATIVE_SMOKE_OK"

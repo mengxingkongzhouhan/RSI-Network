@@ -1,5 +1,4 @@
 # Change task to congestion_control to tune cc while keeping lb fixed.
-mode: run
 task: load_balancing
 algorithm:
   cc: dcqcn_early
@@ -17,3 +16,6 @@ network:
       traffic: traffic/incast.csv
 evaluation:
   metrics: {mean_fct: 0.5, p99_fct: 0.2, throughput: 0.2, fairness: 0.1}
+evolution:
+  iterations: 1
+  cpp_dedup: parameters

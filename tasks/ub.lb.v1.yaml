@@ -1,17 +1,10 @@
 id: ub.lb.v1
-suffix: .cc
-parser: ub_lb
-builder: ub_lb_plugin
 seeds:
-  ecmp:
-    file: network_rsi/algorithms/ub_ecmp.cc
-  least_queue:
-    file: network_rsi/algorithms/ub_least_queue.cc
-  round_robin:
-    file: network_rsi/algorithms/ub_round_robin.cc
+  ecmp: network_rsi/algorithms/ub_ecmp.cc
+  least_queue: network_rsi/algorithms/ub_least_queue.cc
+  round_robin: network_rsi/algorithms/ub_round_robin.cc
 evolution:
   kind: load_balancing
-  language: cpp
   prompt: tasks/prompts/ub_lb.txt
   api_header: ns3/ub-lb-api.h
   workloads: development UB tasks
@@ -21,8 +14,3 @@ evolution:
   max_code_length: 64000
   max_tokens: 4096
   timeout: 240
-  allow_diff: true
-  offline:
-    - network_rsi/algorithms/ub_round_robin.cc
-    - network_rsi/algorithms/ub_least_queue.cc
-    - network_rsi/algorithms/ub_ecmp.cc

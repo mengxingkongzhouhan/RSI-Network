@@ -1,28 +1,12 @@
 max_iterations: 3
 checkpoint_interval: 1
 log_level: INFO
-language: python
+language: cpp
 diff_based_evolution: false
 random_seed: 42
-max_code_length: 4096
+max_code_length: 64000
 # Live model settings are kept separately in model.yaml.
 prompt:
-  system_message: |
-    Optimize two-path per-flow load balancing in ns-3. Return only one short Python
-    function in a python code block with the exact signature:
-    def weight_a(cap_a, cap_b, bg_a, bg_b, delay_a, delay_b, offered):
-    Inputs are path capacities (Mbps), background loads (Mbps), propagation delays
-    (microseconds) and total foreground demand (Mbps). Output is the probability
-    of assigning each foreground flow to A, between 0 and 1. B gets the rest.
-    Use simple local numeric assignments followed by one return. Allowed: finite
-    constants, + - * / min max abs and parentheses. No imports, docstrings, ifs,
-    loops, powers, annotations, input reassignment, attributes or other calls.
-    At most 300 AST nodes and 4096 characters. Protect division and clamp the result.
-    A rejected or duplicate proposal gets zero without simulation. When given
-    feedback, correct the stated issue and propose a distinct formula.
-    Maximize combined_score across different capacities and loads. Favor high
-    delivery, low P99 delay and loss, fair flow service and small background loss.
-    Consider the available headroom of both paths. Vary the strategy in each trial.
   num_top_programs: 2
   num_diverse_programs: 1
   use_template_stochasticity: false

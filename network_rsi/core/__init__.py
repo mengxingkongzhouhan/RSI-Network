@@ -1,39 +1,22 @@
-"""Public core API."""
+"""Shared I/O and candidate errors for UB simulations."""
 
-from .experiment import (
-    SPLITS,
-    Algorithm,
-    Artifact,
-    Builder,
-    Deployment,
-    Environment,
-    Experiment,
-    InvalidCandidate,
-    Objective,
-    Program,
-    Scenario,
-    check_rows,
-    digest,
-    read,
-    run_experiment,
-    save,
-)
+import json
 
-__all__ = [
-    "SPLITS",
-    "InvalidCandidate",
-    "Program",
-    "Algorithm",
-    "Artifact",
-    "Builder",
-    "Deployment",
-    "Scenario",
-    "Environment",
-    "Objective",
-    "Experiment",
-    "read",
-    "save",
-    "digest",
-    "check_rows",
-    "run_experiment",
-]
+SPLITS = ("development", "validation")
+
+
+class InvalidCandidate(ValueError):
+    """Only candidate errors may become negative search feedback."""
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def save(path, data):
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(
+        json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n",
+        encoding="utf8",
+    )
+    tmp.replace(path)

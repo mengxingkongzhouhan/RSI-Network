@@ -6,11 +6,11 @@ import re
 import shutil
 import tempfile
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from network_rsi import native
-from network_rsi.builders import UbPlugins
-from network_rsi.core import Environment, InvalidCandidate
+from network_rsi.core import InvalidCandidate
 from network_rsi.executors.guest import VM, boot_text, cpio
 
 GUEST_IMAGE = VM / "ns3ub_cc.cpio"
@@ -29,12 +29,20 @@ echo "RSI_UB_DONE"
 """
 
 
+@dataclass(frozen=True)
+class UbPlugins:
+    cc: bytes
+    lb: bytes
+
+
 def check_ub():
     if native.ENABLED:
         native.require("ub-quick-example")
         return
     if not GUEST_IMAGE.is_file():
-        raise RuntimeError("ns3_ub UB guest image is missing; run tools/build_ns3_ub.py first")
+        raise RuntimeError(
+            "ns3_ub UB guest image is missing; run tools/build_ns3_ub.py first"
+        )
 
 
 def _routing_stats(artifact, output):
@@ -42,7 +50,9 @@ def _routing_stats(artifact, output):
         return {}
     match = re.search(r"(?m)^RSI_LB (\d+) (\d+) (\d+)\s*$", output)
     if not match:
-        raise RuntimeError("Missing UB routing measurements. Rebuild ns-3-UB with the LB hook.")
+        raise RuntimeError(
+            "Missing UB routing measurements. Rebuild ns-3-UB with the LB hook."
+        )
     calls, multipath, peak = map(int, match.groups())
     if not calls or multipath > calls:
         raise RuntimeError("Invalid UB routing measurements")
@@ -66,19 +76,29 @@ def _native_times(case, artifact):
             options["lb_plugin"] = lb
         if artifact is not None:
             plugin = Path(td) / "policy.so"
-            plugin.write_bytes(artifact.cc if isinstance(artifact, UbPlugins) else artifact)
+            plugin.write_bytes(
+                artifact.cc if isinstance(artifact, UbPlugins) else artifact
+            )
         args = [
             f"--case-path={folder}",
             f"--stop-ms={int(case.get('stop_ms', 5))}",
             f"--rng-run={int(case['seed'])}",
         ]
         started = time.monotonic()
-        output = native.execute("ub-quick-example", args, folder, plugin=plugin,
-                                rejected=InvalidCandidate, **options)
+        output = native.execute(
+            "ub-quick-example",
+            args,
+            folder,
+            plugin=plugin,
+            rejected=InvalidCandidate,
+            **options,
+        )
         elapsed = time.monotonic() - started
         logs = sorted((folder / "runlog").glob("TaskTrace_node_*.csv"))
         if not logs:
-            raise RuntimeError("No UB task trace generated. Check UB_TASK_TRACE_ENABLE.")
+            raise RuntimeError(
+                "No UB task trace generated. Check UB_TASK_TRACE_ENABLE."
+            )
         starts, ends = {}, {}
         for log in logs:
             with log.open(encoding="utf-8-sig", newline="") as stream:
@@ -120,12 +140,18 @@ def _guest_times(case, artifact):
     code, output, stderr = boot_text(image, 300, memory=2048)
     elapsed = time.monotonic() - started
     if code or "RSI_UB_DONE" not in output:
-        raise RuntimeError(f"UB guest failed ({code}): {output[-1200:]} {stderr[-300:]!r}")
+        raise RuntimeError(
+            f"UB guest failed ({code}): {output[-1200:]} {stderr[-300:]!r}"
+        )
     marker = "RSI_UB_EXIT="
     exit_match = re.search(r"(?m)^RSI_UB_EXIT=(\d+)\s*$", output)
     exit_code = int(exit_match.group(1)) if exit_match else None
     if marker not in output or exit_code != 0:
-        detail = output[output.find("RSI_UB_EXIT="):][-1600:] if marker in output else output[-1200:]
+        detail = (
+            output[output.find("RSI_UB_EXIT=") :][-1600:]
+            if marker in output
+            else output[-1200:]
+        )
         if exit_code is not None and exit_code >= 128:
             raise RuntimeError(
                 f"UB guest terminated by signal {exit_code - 128}: " + detail
@@ -142,21 +168,29 @@ def _guest_times(case, artifact):
 def _run_case(case, artifact: bytes | UbPlugins | None) -> tuple[dict, float]:
     runner = _native_times if native.ENABLED else _guest_times
     times, elapsed, stats = runner(case, artifact)
-    with (Path(case["path"]) / "traffic.csv").open(encoding="utf-8-sig", newline="") as stream:
-        pairs = [(int(row["taskId"]), int(row.get("dataSize(Byte)", 0)))
-                 for row in csv.DictReader(stream)]
-    sizes = dict(pairs)
-    ids = [tid for tid, size in pairs]
-    if len(sizes) != len(ids):
-        raise ValueError("duplicate UB task IDs")
+    with (Path(case["path"]) / "traffic.csv").open(
+        encoding="utf-8-sig", newline=""
+    ) as stream:
+        sizes = {}
+        for row in csv.DictReader(stream):
+            task = int(row["taskId"])
+            if task in sizes:
+                raise ValueError("duplicate UB task IDs")
+            sizes[task] = int(row.get("dataSize(Byte)", 0))
+    ids = sizes.keys()
     expected = len(ids)
     if sorted(i for i, _, _ in times) != sorted(ids):
         raise InvalidCandidate(
             f"UB case {case['name']} completed {len(times)}/{expected} tasks or mismatched IDs"
         )
     tasks = [
-        dict(task_id=i, start_ps=start, finish_ps=end, fct_ns=(end - start) / 1000.0,
-             payload_bytes=sizes[i])
+        dict(
+            task_id=i,
+            start_ps=start,
+            finish_ps=end,
+            fct_ns=(end - start) / 1000.0,
+            payload_bytes=sizes[i],
+        )
         for i, start, end in times
     ]
     fcts = [task["fct_ns"] for task in tasks]
@@ -187,10 +221,3 @@ def run_ub_plugin(artifact, cases, output):
             json.dumps(row, indent=2), encoding="utf8"
         )
     return rows, {"simulation_seconds": sum(timings)}
-
-
-DCQCN = Environment(
-    frozenset({"ub.dcqcn.v1", "ub.lb.v1"}), "ub_case", "ub_tasks", check_ub, run_ub_plugin
-)
-
-__all__ = ["DCQCN", "GUEST_IMAGE", "run_ub_plugin"]
