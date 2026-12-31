@@ -12,7 +12,7 @@
 
 ```bash
 # 负载均衡，进化 20 轮
-python run.py --experiment experiments/network.yaml --iterations 20
+python run.py --experiment experiments/ub_lb_evolve.yaml --iterations 20
 
 # DCQCN 多场景拥塞控制，进化 20 轮
 python run.py --experiment experiments/ub_dcqcn_evolve.yaml --iterations 20
@@ -24,7 +24,7 @@ Windows 也可通过脚本启动，例如运行 20 轮拥塞控制进化。
 .\run.cmd --experiment experiments/ub_dcqcn_evolve.yaml --iterations 20
 ```
 
-在 [experiments/network.yaml](experiments/network.yaml) 中切换 `task` 即可复用相同的拓扑和流量。详见[配置和指标](docs/shared-network.zh-CN.md)。
+在 [experiments/ub_lb_evolve.yaml](experiments/ub_lb_evolve.yaml) 中切换 `task` 即可复用相同的拓扑和流量。详见[配置和指标](docs/shared-network.zh-CN.md)。
 
 | 任务 | 进化对象 | 固定对象 |
 |---|---|---|

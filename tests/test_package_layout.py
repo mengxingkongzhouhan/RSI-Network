@@ -16,7 +16,7 @@ class EntrypointTests(unittest.TestCase):
         )
 
     def test_evolution_requires_experiment_and_iterations(self):
-        experiment = ["--experiment", "experiments/network.yaml"]
+        experiment = ["--experiment", "experiments/ub_lb_evolve.yaml"]
         iterations = ["--iterations", "20"]
         for args, missing in (
             ([], ["--experiment", "--iterations"]),
@@ -50,7 +50,7 @@ class EntrypointTests(unittest.TestCase):
                 result = self.cli(
                     "run.py",
                     "--experiment",
-                    "experiments/network.yaml",
+                    "experiments/ub_lb_evolve.yaml",
                     "--iterations",
                     "1",
                     *args,
@@ -73,7 +73,9 @@ class EntrypointTests(unittest.TestCase):
         self.assertEqual(
             {path.stem for path in (ROOT / "tasks").glob("*.yaml")}, {CC, LB}
         )
-        self.assertEqual(load_experiment(ROOT / "experiments/network.yaml").task, LB)
+        self.assertEqual(
+            load_experiment(ROOT / "experiments/ub_lb_evolve.yaml").task, LB
+        )
         for path in (ROOT / "experiments").glob("*.yaml"):
             spec = load_experiment(path)
             for algorithm, task in (

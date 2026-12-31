@@ -18,7 +18,7 @@ from network_rsi.evaluation.objectives import measurements
 from network_rsi.executors.ub import check_ub
 from network_rsi.scenarios.network import check_cases, manifest
 
-DEFAULT_EXPERIMENT = ROOT / "experiments/network.yaml"
+DEFAULT_EXPERIMENT = ROOT / "experiments/ub_lb_evolve.yaml"
 
 
 def restore(run, output):

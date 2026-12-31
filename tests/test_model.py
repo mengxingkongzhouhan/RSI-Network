@@ -69,7 +69,7 @@ class ModelTests(unittest.TestCase):
                 [
                     "run.py",
                     "--experiment",
-                    "experiments/network.yaml",
+                    "experiments/ub_lb_evolve.yaml",
                     "--iterations",
                     "1",
                 ],
@@ -119,7 +119,7 @@ class ModelTests(unittest.TestCase):
         with patch.dict(os.environ, TEST_MODEL_TOKEN="synthetic-token"):
             config = self.cli_config(
                 "--experiment",
-                "experiments/network.yaml",
+                "experiments/ub_lb_evolve.yaml",
                 "--model-config",
                 str(path),
                 "--iterations",

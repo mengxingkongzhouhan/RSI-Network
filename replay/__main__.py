@@ -11,7 +11,9 @@ def main():
     parser = argparse.ArgumentParser(prog="python -m replay", description=__doc__)
     sources = parser.add_mutually_exclusive_group()
     sources.add_argument(
-        "--experiment", type=Path, help="UB YAML (default: experiments/network.yaml)"
+        "--experiment",
+        type=Path,
+        help="UB YAML (default: experiments/ub_lb_evolve.yaml)",
     )
     sources.add_argument(
         "--run",

@@ -24,7 +24,7 @@ from network_rsi.executors.ub import UbPlugins
 from network_rsi.scenarios.network import prepare_network
 from replay.runner import replay
 
-EXAMPLE = ROOT / "experiments/network.yaml"
+EXAMPLE = ROOT / "experiments/ub_lb_evolve.yaml"
 
 
 class NetworkTests(unittest.TestCase):
